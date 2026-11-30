@@ -269,11 +269,12 @@ const RapportPreview = React.forwardRef(function RapportPreview({ projet, locali
       const h = {};
       for (const block of allBlocks) {
         const el = blockElsRef.current[block.id];
-        if (el && el.offsetHeight > 0) h[block.id] = el.offsetHeight;
+        if (el) h[block.id] = el.offsetHeight; // 0 compris (bloc vide) — voir hOf dans buildPages
       }
-      if (!Object.keys(h).length) return;
+      // Couche de mesure pas encore affichée (onglet caché…) → tout vaut 0 : on n'en tient pas compte.
+      if (!Object.values(h).some(v => v > 0)) return;
       setMeasuredH(prev => {
-        const changed = allBlocks.some(b => h[b.id] && h[b.id] !== prev[b.id]);
+        const changed = allBlocks.some(b => h[b.id] != null && h[b.id] !== prev[b.id]);
         return changed ? { ...prev, ...h } : prev;
       });
       const g = {};
@@ -317,7 +318,7 @@ const RapportPreview = React.forwardRef(function RapportPreview({ projet, locali
     let H = 0, P = 0, sensitive = false;
     for (const b of pageBlocks) {
       const h = measuredH[b.id];
-      if (!h) return null; // mesure pas encore prête
+      if (h == null) return null; // mesure pas encore prête (0 = bloc vide, mesuré)
       H += h;
       if (gridH[b.id]) {
         P += gridH[b.id];
