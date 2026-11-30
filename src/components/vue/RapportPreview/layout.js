@@ -187,33 +187,18 @@ export function flattenBlocks(locs, plansEnFin, ppl = 2, paraBreaks = new Set(),
       if (isBrouillon(item)) { photoOffset += photos.length; continue; }
       const comment = item.commentaire?.trim() || '';
 
-      // Découpage texte : manuel (paraBreaks) sinon automatique (splitComment)
-      const paras = comment ? splitTextSegs(comment) : [];
-      const joinSep = /\n{2,}/.test(comment) ? '\n\n' : /\n/.test(comment) ? '\n' : ' ';
-      const hasManualSplit = paras.some((_, i) => paraBreaks.has(`${item.id}_p${i}`));
-
-      let textChunks;
-      if (hasManualSplit) {
-        const segs = []; let cur = [];
-        paras.forEach((p, i) => {
-          cur.push(p);
-          if (paraBreaks.has(`${item.id}_p${i}`) && i < paras.length - 1) {
-            segs.push(cur.join(joinSep)); cur = [];
-          }
-        });
-        if (cur.length) segs.push(cur.join(joinSep));
-        textChunks = segs.map((text, idx) => ({ text, id: idx === 0 ? item.id : `${item.id}_pms${idx}` }));
-      } else {
-        const auto = splitComment(comment);
-        textChunks = auto.map((text, idx) => ({ text, id: idx === 0 ? item.id : `${item.id}_c${idx}` }));
-      }
+      // Découpage texte en petits blocs (unités = paragraphes) → la pagination remplit chaque page
+      // jusqu'en bas. Sauts manuels : `${item.id}_u${n}` (nouveau) ou `${item.id}_p${n-1}` (ancien).
+      const textChunks = chunkItemText(item.id, comment,
+        (n) => breaks.has(`${item.id}_u${n}`) || paraBreaks.has(`${item.id}_p${n - 1}`));
+      if (!textChunks.length) textChunks.push({ id: item.id, text: '', units: [], start: 0 });
 
       // Blocs texte
       if (comment || !photos.length) {
-        textChunks.forEach(({ text, id }, idx) => {
+        textChunks.forEach(({ text, id, units, start, html, sep }, idx) => {
           if (text) {
             blocks.push({ type:'item', id, item, locId:loc.id, mode: idx === 0 ? 'text' : 'cont',
-              textContent:text, vpPhotoOffset:photoOffset, vxxPhotoMap,
+              textContent:text, textUnits:units, unitStart:start, textHtml:!!html, textSep:sep || '', vpPhotoOffset:photoOffset, vxxPhotoMap,
               // la suite du texte vient dans le bloc suivant → cadre « ouvert » en bas (pas de section en plus)
               chunkNext: idx < textChunks.length - 1 });
           } else if (idx === 0 && !photos.length) {
@@ -574,4 +559,100 @@ export function chunkByHeight(heights, firstAvail, otherAvail) {
     left -= hh;
   });
   return pages;
+}
+
+// ── DÉCOUPAGE DES TEXTES EN PAGES (retour Thomas 30/11, texte long de Pierre) ──────────────────
+// Avant : morceaux de ~2 500 caractères → un gros morceau qui ne tenait pas en bas de page partait
+// ENTIER à la page suivante (grand vide) ou débordait ; la coupe manuelle reformatait le texte
+// (balises de paragraphe retirées → « ça décale tout ») et ses ciseaux, numérotés par morceau,
+// coupaient au mauvais endroit dès le 2e morceau.
+// Désormais : le texte est découpé en UNITÉS (paragraphes, HTML d'origine conservé tel quel ;
+// un paragraphe très long est coupé en fin de phrase), regroupées en petits blocs que la
+// pagination place jusqu'en bas de page. Une coupe manuelle = saut de page AVANT l'unité n,
+// stocké sous l'id du bloc `${itemId}_u${n}` (même id que le bloc → bandeau « × Supprimer » OK).
+export const TEXT_CHUNK_CHARS = 450;   // taille d'un bloc de texte (≈ 7 lignes)
+const GIANT_UNIT_CHARS = 700;          // au-delà, un paragraphe est coupé en fin de phrase
+
+const unitWeight = (u) => stripMarkup(u).length
+  + (String(u).match(/<img\b/gi) || []).length * 1000
+  + (String(u).match(/^\s*<(div|p)[^>]*>\s*(<br\s*\/?>)?\s*<\/\1>\s*$/i) ? 65 : 0);
+
+// Coupe un fragment HTML « en ligne » (sans balise de bloc) en morceaux de ~maxChars visibles,
+// uniquement en fin de phrase et HORS de toute balise ouverte (gras, italique…).
+function splitInlineHtml(inner, maxChars) {
+  const pieces = [];
+  let depth = 0, last = 0, vis = 0, lastCut = -1;
+  const re = /<(\/?)([a-z0-9]+)\b[^>]*?(\/?)>|([.!?…])(\s+)/gi;
+  let m;
+  while ((m = re.exec(inner))) {
+    if (m[2]) {
+      const selfClose = m[3] === '/' || /^(br|img|hr)$/i.test(m[2]);
+      if (!selfClose) depth += m[1] ? -1 : 1;
+      continue;
+    }
+    vis = stripMarkup(inner.slice(last, m.index + 1)).length;
+    if (depth <= 0) lastCut = m.index + 1 + m[5].length;
+    if (vis >= maxChars && lastCut > last) { pieces.push(inner.slice(last, lastCut)); last = lastCut; lastCut = -1; }
+  }
+  if (last < inner.length) pieces.push(inner.slice(last));
+  return pieces.filter(p => p.trim());
+}
+
+// Unités d'un commentaire. HTML : paragraphes de 1er niveau (balises d'origine conservées) ;
+// texte brut : paragraphes séparés par `sep`. Concaténées (HTML) ou jointes par `sep` (brut),
+// elles redonnent le texte (aux coupes de phrases des paragraphes géants près).
+export function textUnits(comment) {
+  const text = comment || '';
+  if (!text.trim()) return { units: [], html: false, sep: '' };
+  if (/<(?:div|p)\b/i.test(text)) {
+    const units = [];
+    let depth = 0, start = 0, m;
+    const re = /<(\/?)(div|p)\b[^>]*>/gi;
+    while ((m = re.exec(text))) {
+      if (!m[1]) { if (depth === 0 && m.index > start) { units.push(text.slice(start, m.index)); start = m.index; } depth++; }
+      else { depth = Math.max(0, depth - 1); if (depth === 0) { units.push(text.slice(start, re.lastIndex)); start = re.lastIndex; } }
+    }
+    if (start < text.length) units.push(text.slice(start));
+    const out = [];
+    for (const u of units.filter(x => x.trim())) {
+      const mm = u.match(/^(\s*<(div|p)\b[^>]*>)([\s\S]*)(<\/\2>\s*)$/i);
+      if (mm && stripMarkup(u).length > GIANT_UNIT_CHARS && !/<(?:div|p|ul|ol|table)\b/i.test(mm[3])) {
+        const parts = splitInlineHtml(mm[3], GIANT_UNIT_CHARS * 0.75);
+        if (parts.length > 1) { parts.forEach(p => out.push(`${mm[1]}${p.trim()}${mm[4]}`)); continue; }
+      }
+      out.push(u);
+    }
+    return { units: out, html: true, sep: '' };
+  }
+  const sep = /\n{2,}/.test(text) ? '\n\n' : '\n';
+  const out = [];
+  for (const p of text.split(/\n{2,}|\n/).map(s => s.trim()).filter(Boolean)) {
+    if (p.length <= GIANT_UNIT_CHARS) { out.push(p); continue; }
+    let cur = '';
+    for (const s of p.split(/(?<=[.!?…])\s+/)) {
+      if (cur && (cur + ' ' + s).length > GIANT_UNIT_CHARS * 0.75) { out.push(cur); cur = s; } else cur = cur ? `${cur} ${s}` : s;
+    }
+    if (cur) out.push(cur);
+  }
+  return { units: out, html: false, sep };
+}
+
+// Blocs de texte d'une observation : [{ id, text, units, start }]. `forcedBefore(n)` → true si un
+// saut de page manuel est posé avant l'unité n (n ≥ 1).
+export function chunkItemText(itemId, comment, forcedBefore = () => false, maxChars = TEXT_CHUNK_CHARS) {
+  const { units, html, sep } = textUnits(comment);
+  if (!units.length) return [];
+  const chunks = [];
+  let cur = null;
+  units.forEach((u, n) => {
+    const w = unitWeight(u);
+    const forced = n > 0 && forcedBefore(n);
+    if (!cur || forced || (cur.w + w > maxChars && cur.units.length)) {
+      cur = { id: n === 0 ? itemId : `${itemId}_u${n}`, start: n, units: [], w: 0, forced };
+      chunks.push(cur);
+    }
+    cur.units.push(u); cur.w += w;
+  });
+  return chunks.map(c => ({ id: c.id, start: c.start, units: c.units, forced: c.forced, html, sep,
+    text: html ? c.units.join('') : c.units.join(sep) }));
 }

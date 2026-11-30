@@ -223,6 +223,8 @@ const RapportPreview = React.forwardRef(function RapportPreview({ projet, locali
       if (/_p\d+$/.test(id)) {
         const base = id.replace(/_p\d+$/, '');
         for (let i = 1; i <= 9; i++) s.add(`${base}_pms${i}`);
+        // Ancienne coupe de texte « après le paragraphe i » = bloc `_u{i+1}` du nouveau découpage.
+        s.add(`${base}_u${Number(id.match(/_p(\d+)$/)[1]) + 1}`);
       }
     }
     for (const id of portraitPlanBreaks) s.add(id);
@@ -885,7 +887,7 @@ const RapportPreview = React.forwardRef(function RapportPreview({ projet, locali
                   ? <PlanBlock loc={block.loc} annotScale={annotScale} planLibrary={projet.planLibrary} cutMode={false} pageBreaks={pageBreaks} onCut={handleCut} vpNumByPath={vpNumByPath} onEditPlan={onEditPlan} plansSubset={block.plansSubset ?? null} topBreakId={block.topBreakId ?? null} onOrient={handlePlanOrient} onFullPage={onFullPage}/>
                   : block.type === 'itemplan'
                   ? <ItemPlanBlock plan={block.plan} planNom={block.planNom} annotScale={annotScale} vpNumByPath={vpNumByPath} onFullPage={onFullPage ? () => onFullPage(block.id.replace(/^(.*)_iplan(\d+)$/, 'i:$1:$2')) : null}/>
-                  : <ItemBlock item={block.item} ppl={ppl} visitDate={projet.dateVisite} mode={block.mode ?? 'full'} textContent={block.textContent} locId={block.locId} vpPhotoOffset={block.vpPhotoOffset ?? 0} vxxPhotoMap={block.vxxPhotoMap} photoRow={block.photoRow} photoCols={block.photoCols} isLastPhotoRow={block.isLastPhotoRow ?? true} chunkNext={!!block.chunkNext} annotScale={annotScale}/>
+                  : <ItemBlock item={block.item} ppl={ppl} visitDate={projet.dateVisite} mode={block.mode ?? 'full'} textContent={block.textContent} textUnits={block.textUnits} unitStart={block.unitStart ?? 0} textHtml={!!block.textHtml} textSep={block.textSep || ''} locId={block.locId} vpPhotoOffset={block.vpPhotoOffset ?? 0} vxxPhotoMap={block.vxxPhotoMap} photoRow={block.photoRow} photoCols={block.photoCols} isLastPhotoRow={block.isLastPhotoRow ?? true} chunkNext={!!block.chunkNext} annotScale={annotScale}/>
                 }
               </div>
             ))}
@@ -944,7 +946,7 @@ const RapportPreview = React.forwardRef(function RapportPreview({ projet, locali
                           ? <ItemPlanBlock plan={block.plan} planNom={block.planNom} annotScale={annotScale} vpNumByPath={vpNumByPath} onFullPage={onFullPage ? () => onFullPage(block.id.replace(/^(.*)_iplan(\d+)$/, 'i:$1:$2')) : null}/>
                           : <ItemBlock item={block.item} ppl={ppl} mode={block.mode ?? 'full'}
                               visitDate={projet.dateVisite}
-                              textContent={block.textContent}
+                              textContent={block.textContent} textUnits={block.textUnits} unitStart={block.unitStart ?? 0} textHtml={!!block.textHtml} textSep={block.textSep || ''}
                               onEdit={onUpdateItem ? () => setEditingItem({ item: block.item, locId: block.locId }) : null}
                               locId={block.locId}
                               vpPhotoOffset={block.vpPhotoOffset ?? 0}
