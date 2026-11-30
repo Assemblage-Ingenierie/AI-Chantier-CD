@@ -9,7 +9,7 @@ import { fetchAnnexPdf } from '../../lib/storage.js';
 import { setPhotoPref } from '../../lib/photoPrefs.js';
 import { renderPdfPages } from '../../lib/pdfUtils.js';
 import { childrenOf } from '../../lib/zoneGroups.js';
-import { CW, FTR, HDR, MB, MT, PH, PW, VXX_DEBUG, buildPages, flattenBlocks, setRowColsFor, itemHasReportContent, splitPlanGroups, stripFullPagePlans } from './RapportPreview/layout.js';
+import { CW, FTR, HDR, MB, MT, PH, PW, VXX_DEBUG, buildPages, estimateBlockH, flattenBlocks, setRowColsFor, itemHasReportContent, splitPlanGroups, stripFullPagePlans } from './RapportPreview/layout.js';
 import { CutZone, PageSepBanner } from './RapportPreview/controls.jsx';
 import { ItemBlock, ItemPlanBlock, PlanBlock, SymbolIcon, ViewpointIcon, ZoneHeader } from './RapportPreview/blocks.jsx';
 import { A4Card, AnnexImagePage, AnnexRecapPage, ConclusionPage, CoverOverflowPage, CoverPage, PlanFullPage, TableauRecapPage, computeParticipantChunks } from './RapportPreview/pages.jsx';
@@ -77,6 +77,7 @@ function pdfSrcKey(src) {
 
 // Hauteur commune des boutons de la barre de l'aperçu (retour Thomas 24/11 : « tous de la même taille »).
 const TB_H = 28;
+const PAGE_DEBUG = typeof window !== 'undefined' && /[?&]pagedebug=1\b/.test(window.location.search);
 
 const RapportPreview = React.forwardRef(function RapportPreview({ projet, localisations, photosParLigne, pageBreaks, onTogglePageBreak, plansEnFin, plansNoBreak = false, includeTableauRecap = true, tableauRecap = [], includeConclusion = false, conclusion = '', conclusionAlign = 'left', planPagesPaysage = false, planPages = null, onSetPlanPages = null, annexes = [], annotScales = { text: 1, shape: 1, symbol: 1 }, photoAnnotScales = { text: 1, shape: 1, symbol: 1 }, onAnnotScaleChange, onUpdateItem, onTogglePanel, panelOpen, panelW = 0, cutMode = false, onCutModeChange, onExportPdf, onExportPhotos, onAskReview = null, footer = null, totalPhotos = 0, zipping = false, recapRows = [], onUpdateRecap, onDeleteRecap, onAddCustomRow, onSetRecap = null, onUpdateConclusion, onUpdateConclusionAlign, onEditPlan = null, onAnnotatePhoto = null, headerSlots = null, userZoom = 1, onUserZoom = null }, ref) {
   const ppl  = photosParLigne ?? 2;
@@ -971,7 +972,15 @@ const RapportPreview = React.forwardRef(function RapportPreview({ projet, locali
                       <CutZone blockId={block.id} active={cutMode && isCutCandidate} onCut={handleCut}/>
                       {/* flow-root : même empilement (marges comprises) que la couche de mesure → la
                           hauteur calculée d'une page = la hauteur réelle (ajustement de page fiable). */}
-                      <div style={{ display:'flow-root' }}>
+                      <div style={{ display:'flow-root', ...(PAGE_DEBUG ? { position:'relative', outline:'1px dashed #f0f' } : {}) }}>
+                        {/* Diagnostic pagination (?pagedebug=1) : hauteur utilisée par la mise en page. */}
+                        {PAGE_DEBUG && (
+                          <span data-print="hide" style={{ position:'absolute', right:0, top:0, zIndex:20, background:'rgba(255,0,255,0.85)', color:'white', padding:'1px 3px', fontSize:8, lineHeight:1.2, fontFamily:'monospace', pointerEvents:'none' }}>
+                            {block.type}{block.mode ? `/${block.mode}` : ''}{block.photoRow ? `/${block.photoRow.kind}` : ''}<br/>
+                            mes={measuredH[block.id] ?? '∅'} est={Math.round(estimateBlockH(block, ppl))}<br/>
+                            {String(block.id).slice(0, 14)}
+                          </span>
+                        )}
                         {block.type === 'zone'
                           ? <ZoneHeader loc={block.loc} level={block.level} parentNom={block.parentNom} visitDate={projet.dateVisite}/>
                           : block.type === 'plan'
