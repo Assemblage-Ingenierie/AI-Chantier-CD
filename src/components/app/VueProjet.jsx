@@ -1181,7 +1181,7 @@ export default function VueProjet({ projet, visiteId, onBack, onUpdate, onDelete
                           transition:'background 0.08s,opacity 0.08s,box-shadow 0.08s',
                         }}>
                         <div data-zone-head={loc.id}
-                          style={{ display:'flex', alignItems:'center', padding:'16px 18px', gap:10, position:'relative',
+                          style={{ display:'flex', alignItems:'center', padding: isDesktop ? '16px 18px' : '12px 10px', gap: isDesktop ? 10 : 6, position:'relative',
                             ...(isInto ? { background:DA.redL, boxShadow:`inset 0 0 0 2px ${DA.red}` } : {}) }}>
                           {isInto && (
                             <span style={{ position:'absolute', right:10, top:'50%', transform:'translateY(-50%)', background:DA.red, color:'white', fontSize:11, fontWeight:800, borderRadius:20, padding:'3px 10px', whiteSpace:'nowrap', zIndex:2, pointerEvents:'none' }}>
@@ -1206,7 +1206,10 @@ export default function VueProjet({ projet, visiteId, onBack, onUpdate, onDelete
                               <EditTitle
                                 value={loc.nom}
                                 onSave={nom => patchLoc(loc.id, { nom })}
-                                style={{ fontSize:13, fontWeight:800, color:'#555', textTransform:'uppercase', letterSpacing:0.8 }}
+                                style={{ fontSize:13, fontWeight:800, color:'#555', textTransform:'uppercase', letterSpacing:0.8,
+                                  // Téléphone : nom sur 2 lignes max au lieu de « NO… » (5 boutons à droite
+                                  // ne laissaient que ~40 px sur 375 px — diag 30/11).
+                                  ...(!isDesktop ? { whiteSpace:'normal', wordBreak:'break-word', display:'-webkit-box', WebkitLineClamp:2, WebkitBoxOrient:'vertical', lineHeight:1.25, letterSpacing:0.4 } : {}) }}
                                 inputStyle={{ fontSize:13, fontWeight:800, textTransform:'uppercase', ...(isSub && !isDesktop ? { width:'100%' } : {}) }}
                               />
                             );

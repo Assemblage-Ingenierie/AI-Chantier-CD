@@ -564,7 +564,9 @@ export default function SortList({ items, locId = null, compactEmpty = false, vi
                 <div data-obs-head="1" style={{ display:'flex', alignItems:'flex-start', gap:8, background:'inherit' }}>
                   <div style={{ flex:1, minWidth:0 }}>
                     <div style={{ display:'flex', alignItems:'center', gap:8, minWidth:0, flexWrap:'wrap', rowGap:4 }}>
-                      <p style={{ fontSize: isDesktop ? 16 : 15, fontWeight:700, color: draft ? DA.grayL : DA.black, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', margin:0, minWidth:0, maxWidth:'100%' }}>{liveDrafts?.[item.id] && typeof liveDrafts[item.id].titre === 'string' ? liveDrafts[item.id].titre : item.titre}</p>
+                      <p style={{ fontSize: isDesktop ? 16 : 15, fontWeight:700, color: draft ? DA.grayL : DA.black, overflow:'hidden', margin:0, minWidth:0, maxWidth:'100%',
+                        // Téléphone : intitulé sur 2 lignes max (au lieu de « Fissure poutre B… » — diag 30/11).
+                        ...(isDesktop ? { textOverflow:'ellipsis', whiteSpace:'nowrap' } : { display:'-webkit-box', WebkitLineClamp:2, WebkitBoxOrient:'vertical', wordBreak:'break-word', lineHeight:1.25 }) }}>{liveDrafts?.[item.id] && typeof liveDrafts[item.id].titre === 'string' ? liveDrafts[item.id].titre : item.titre}</p>
                       {/* Frappe en direct d'un collègue (lib/presence.js) : son prénom, à sa couleur. */}
                       {liveDrafts?.[item.id] && (
                         <span title={`${liveDrafts[item.id].name} est en train d'écrire (pas encore enregistré)`}
