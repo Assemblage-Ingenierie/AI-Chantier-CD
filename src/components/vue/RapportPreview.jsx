@@ -76,7 +76,7 @@ function pdfSrcKey(src) {
 // Hauteur commune des boutons de la barre de l'aperçu (retour Thomas 24/11 : « tous de la même taille »).
 const TB_H = 28;
 
-const RapportPreview = React.forwardRef(function RapportPreview({ projet, localisations, photosParLigne, pageBreaks, onTogglePageBreak, plansEnFin, plansNoBreak = false, includeTableauRecap = true, tableauRecap = [], includeConclusion = false, conclusion = '', conclusionAlign = 'left', planPagesPaysage = false, planPages = null, onSetPlanPages = null, annexes = [], annotScales = { text: 1, shape: 1, symbol: 1 }, photoAnnotScales = { text: 1, shape: 1, symbol: 1 }, onAnnotScaleChange, onUpdateItem, onTogglePanel, panelOpen, panelW = 0, cutMode = false, onCutModeChange, onExportPdf, onExportPhotos, onAskReview = null, footer = null, totalPhotos = 0, zipping = false, recapRows = [], onUpdateRecap, onDeleteRecap, onAddCustomRow, onSetRecap = null, onUpdateConclusion, onUpdateConclusionAlign, onEditPlan = null, onAnnotatePhoto = null, headerSlots = null }, ref) {
+const RapportPreview = React.forwardRef(function RapportPreview({ projet, localisations, photosParLigne, pageBreaks, onTogglePageBreak, plansEnFin, plansNoBreak = false, includeTableauRecap = true, tableauRecap = [], includeConclusion = false, conclusion = '', conclusionAlign = 'left', planPagesPaysage = false, planPages = null, onSetPlanPages = null, annexes = [], annotScales = { text: 1, shape: 1, symbol: 1 }, photoAnnotScales = { text: 1, shape: 1, symbol: 1 }, onAnnotScaleChange, onUpdateItem, onTogglePanel, panelOpen, panelW = 0, cutMode = false, onCutModeChange, onExportPdf, onExportPhotos, onAskReview = null, footer = null, totalPhotos = 0, zipping = false, recapRows = [], onUpdateRecap, onDeleteRecap, onAddCustomRow, onSetRecap = null, onUpdateConclusion, onUpdateConclusionAlign, onEditPlan = null, onAnnotatePhoto = null, headerSlots = null, userZoom = 1, onUserZoom = null }, ref) {
   const ppl  = photosParLigne ?? 2;
   // Échelles d'annotation par type (texte/forme/symbole) — diffusées telles quelles aux blocs.
   const annotScale = annotScales;
@@ -338,7 +338,25 @@ const RapportPreview = React.forwardRef(function RapportPreview({ projet, locali
   const containerRef = useRef();
   const scrollRef    = useRef();
   const pageRefs     = useRef([]);
-  const scale = usePreviewScale(scrollRef);
+  const fitScale = usePreviewScale(scrollRef);
+  // Zoom choisi par l'utilisateur (PC : curseur en haut du panneau, ou Ctrl + molette sur l'aperçu —
+  // demande Thomas 30/11 : la molette du navigateur zoomait toute l'application).
+  const scale = fitScale * (userZoom || 1);
+  const onUserZoomRef = useRef(onUserZoom); onUserZoomRef.current = onUserZoom;
+  const userZoomRef = useRef(userZoom); userZoomRef.current = userZoom;
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return undefined;
+    const onWheel = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || !onUserZoomRef.current) return;
+      e.preventDefault(); // pas de zoom de toute la page
+      const z = userZoomRef.current || 1;
+      const next = Math.round(Math.min(2.5, Math.max(0.5, z * (e.deltaY < 0 ? 1.1 : 1 / 1.1))) * 100) / 100;
+      if (next !== z) onUserZoomRef.current(next);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
 
   const recapItems    = localisations.flatMap(l => (l.items || []).filter(i => !isBrouillon(i) && i.titre && i.suivi !== 'fait'));
   // Le tableau s'affiche dès qu'il y a des lignes à montrer : lignes calculées (recapRows,
@@ -871,7 +889,7 @@ const RapportPreview = React.forwardRef(function RapportPreview({ projet, locali
 
       {/* ── Zone défilante ── */}
       <div ref={scrollRef}
-        style={{ flex:1, overflowY:'auto', overflowX:'hidden', background:'#555', paddingBottom:20, position:'relative' }}
+        style={{ flex:1, overflowY:'auto', overflowX: (userZoom || 1) > 1 ? 'auto' : 'hidden', background:'#555', paddingBottom:20, position:'relative' }}
       >
 
         {/* ── Couche de mesure invisible ── */}
