@@ -6,7 +6,7 @@ import { DA } from '../../lib/constants.js';
 import { Ic } from '../ui/Icons.jsx';
 import { savePlanBgNow, savePlanHdNow } from '../../lib/storage.js';
 import { addTombstone, liftTombstone } from '../../lib/tombstones.js';
-import { keepCollaboratorPhotos } from '../../lib/photoMerge.js';
+import { keepCollaboratorPhotos, photoKey } from '../../lib/photoMerge.js';
 import { planTargetLoc, placementItems, placementPhotoIdx } from '../../lib/zonePlacement.js';
 import { syncViewpointsToPhotos, repairViewpoints } from '../../lib/vpPhotoSync.js';
 import { logEvent } from '../../lib/logger.js';
@@ -1728,6 +1728,18 @@ export default function VueProjet({ projet, visiteId, onBack, onUpdate, onDelete
             vpNumByPath={vpNumGlobal}
             vpBase={vpMaxGlobal}
             onUploadHd={(id, hd) => savePlanHdNow(projet.id, id, hd)}
+            // PC : supprimer une photo (doublon) depuis le plan — retirée de son observation
+            // (même effet que la croix de l'onglet Visite ; les repères suivent).
+            onDeletePhoto={(ph) => {
+              const k = photoKey(ph);
+              const same = (p) => p === ph || (k != null && photoKey(p) === k);
+              const locs = visitProjet.localisations.map(l => {
+                if (!(l.items || []).some(it => (it.photos || []).some(same))) return l;
+                return { ...l, items: l.items.map(it => ((it.photos || []).some(same)
+                  ? { ...it, _photosHydrated: true, photos: it.photos.filter(p => !same(p)) } : it)) };
+              });
+              onUpdateVisit({ localisations: locs });
+            }}
             onClose={closePlan}
             onSave={({ planId, planBg, planData, planAnnotations, extraPlans }) => {
               const prevLoc = visitProjet.localisations.find(l => l.id === modal.locId);

@@ -1548,6 +1548,11 @@ export default function ItemModal({ item, zones = [], zoneId = null, planBg, pla
         photos={form.photos}
         locId={form.id ?? null}
         photoVpNums={planPhotoVpNums}
+        // PC : supprimer une photo (doublon) directement depuis le plan (retour Thomas 30/11).
+        onDeletePhoto={(ph) => {
+          const k = photoKey(ph); if (k) removedPhotoKeysRef.current.add(k);
+          setForm(f => ({ ...f, photos: (f.photos || []).filter(p => p !== ph) }));
+        }}
         vpNumByPath={vpNumByPath}
         vpBase={planSessionBase}
         placePhotoIdx={placePhotoIdx}

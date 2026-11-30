@@ -53,7 +53,7 @@ const DRAWER_TOOLS = [
   { k:'symbol', n:'sym', lbl:'Symbole' },
 ];
 
-const Annotator = forwardRef(function Annotator({ bgImage, hqImage = null, savedPaths, onSave, onClose, photos, exportSizeMultiplier = 7, title, vpNumByPath = null, vpBase = 0, onPrev = null, onNext = null, photoPosition = null, initialTool = 'select', locId = null, photoVpNums = null, reportFrame = null, placePhotoIdx = null, onRotate = null }, ref) {
+const Annotator = forwardRef(function Annotator({ bgImage, hqImage = null, savedPaths, onSave, onClose, photos, exportSizeMultiplier = 7, title, vpNumByPath = null, vpBase = 0, onPrev = null, onNext = null, photoPosition = null, initialTool = 'select', locId = null, photoVpNums = null, reportFrame = null, placePhotoIdx = null, onRotate = null, onDeletePhoto = null }, ref) {
   // Annotateur ouvert → la mise à jour automatique de l'app attend sa fermeture (incident 15/10).
   useEditLock();
   const cvRef          = useRef();
@@ -117,6 +117,12 @@ const Annotator = forwardRef(function Annotator({ bgImage, hqImage = null, saved
   const inlineEditCanvasPt = useRef(null); // coords canvas du tap pour les nouveaux textes
   const [selTextIdx, setSelTextIdx] = useState(null);  // index dans paths du texte sélectionné
   const [activePh,   setActivePh]   = useState(() => (placing ? { photoIdx: placePhotoIdx, src: photos[placePhotoIdx].data } : null));
+  // Photo « ciblée » dans la bande (dernier clic sur une vignette) → Suppr / bouton « Suppr. photo »
+  // la retirent de l'observation (PC, retour Thomas 30/11 : doublons, sans aller-retour).
+  const [photoFocus, setPhotoFocus] = useState(null);
+  const [confirmDelPh, setConfirmDelPh] = useState(null); // index de la photo à supprimer
+  const photoFocusRef = useRef(null); photoFocusRef.current = photoFocus;
+  const deletePhotoRef = useRef(null);
   const autoPlaceRef = useRef(placing); // mode repérage de la nouvelle photo en cours
   const [placedVp, setPlacedVp] = useState(false); // repère posé → bouton « Valider »
   const vpOfPlaced = (ps) => JSON.stringify((ps || []).find(p => p.type === 'viewpoint' && p.photoIdx === placePhotoIdx) || null);
@@ -1069,6 +1075,7 @@ const Annotator = forwardRef(function Annotator({ bgImage, hqImage = null, saved
         setShowSyms(false);
         setSelTextIdx(null); textDragRef.current = null;
         setSelAnnot(null); annotDragRef.current = null; resizeDragRef.current = null; groupDragRef.current = null;
+        setPhotoFocus(null);
         setActivePh(null);
         setPendingShape(null); shapeStartRef.current = null;
         if (marqueeRef.current) { marqueeRef.current = null; setMarquee(null); }
@@ -1076,6 +1083,8 @@ const Annotator = forwardRef(function Annotator({ bgImage, hqImage = null, saved
         try { if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); } catch { /* ignore */ }
       }
       if (e.key === 'Delete' || e.key === 'Backspace') {
+        // Photo ciblée dans la bande → on propose de SUPPRIMER LA PHOTO (pas son repère).
+        if (photoFocusRef.current != null && deletePhotoRef.current) { e.preventDefault(); setConfirmDelPh(photoFocusRef.current); return; }
         if (ops.deleteSelectionGroup()) { e.preventDefault(); return; }
         if (_selAnnot !== null) {
           e.preventDefault();
@@ -2205,6 +2214,7 @@ const Annotator = forwardRef(function Annotator({ bgImage, hqImage = null, saved
   };
 
   const selectPhoto = (ph, i) => {
+    setPhotoFocus(i);
     // Retour Thomas 30/11 : cliquer une photo qui a DÉJÀ son repère sur ce plan → ce repère est
     // présélectionné (mis en évidence, prêt à être déplacé / tourné / supprimé). Un 2e clic sur la
     // même photo → on repasse en mode « placer » (pour reposer le repère ailleurs).
@@ -2236,6 +2246,20 @@ const Annotator = forwardRef(function Annotator({ bgImage, hqImage = null, saved
     setTool('viewpoint');
     setShowSyms(false);
   };
+
+  // Supprime la photo i (de la bande) : son repère disparaît du plan, les repères des photos
+  // suivantes sont recalés (index), puis le parent retire la photo de son observation.
+  const doDeletePhoto = (i) => {
+    const ph = validPhotos[i];
+    if (!ph || !onDeletePhoto) return;
+    const id = ph._id ?? ph.id ?? null;
+    setPaths(prev => resequenceVps(prev
+      .filter(p => !(p.type === 'viewpoint' && ((id != null && p.photoId === id) || (p.photoId == null && p.photoIdx === i))))
+      .map(p => (p.type === 'viewpoint' && p.photoIdx != null && p.photoIdx > i ? { ...p, photoIdx: p.photoIdx - 1 } : p))));
+    setSelAnnot(null); setActivePh(null); setPhotoFocus(null); setConfirmDelPh(null);
+    onDeletePhoto(ph);
+  };
+  deletePhotoRef.current = onDeletePhoto ? doDeletePhoto : null;
 
   const startStripLP = (src) => {
     clearTimeout(stripLPRef.current.timer);
@@ -2623,6 +2647,7 @@ const Annotator = forwardRef(function Annotator({ bgImage, hqImage = null, saved
               « compresser le tout sur la même ligne »). Écran étroit : ce bloc passe sur 2 lignes
               à l'intérieur de la rangée, sans rien masquer. Mobile : dans la palette. */}
           {!isMob && <div style={{ flex:1,minWidth:0,display:'flex',alignItems:'center',justifyContent:'center',columnGap:12,rowGap:4,flexWrap:'wrap' }}>
+            <div style={{ display:'flex',alignItems:'center',gap:14,flexShrink:0,background:'#262626',borderRadius:10,padding:'7px 12px' }}>
             <div style={{ display:'flex',gap:6,flexShrink:0 }}>
               {ANNOT_COLORS.map(cl => (
                 <button key={cl} onClick={() => recolorSelection(cl)}
@@ -2643,19 +2668,36 @@ const Annotator = forwardRef(function Annotator({ bgImage, hqImage = null, saved
                     display:'flex',alignItems:'center',justifyContent:'center' }}/>
               ))}
             </div>
-            {/* Tailles Texte / Formes / Symboles — comme l'éditeur de rapport, au niveau des couleurs */}
-            {scaleCtls.map(s => (
-              <div key={s.lbl} style={{ display:'flex',alignItems:'center',gap:5,flexShrink:0 }}>
-                <span style={{ fontSize:12,color:'#bbb',fontWeight:700,letterSpacing:0.3,whiteSpace:'nowrap',minWidth:s.lbl === 'Formes' ? 104 : 0,textAlign:'right' }}>{s.title || s.lbl}</span>
-                <input type="range" min="0.3" max="5" step="0.1" value={s.val}
-                  onChange={e => { const v = parseFloat(e.target.value); s.set(v); if (s.key) _lsSet(s.key, String(v)); }}
-                  style={{ width:84,accentColor:DA.red,cursor:'pointer' }}/>
-                <span style={{ color:'#eee',fontSize:12,fontWeight:800,minWidth:30,textAlign:'right' }}>{s.val.toFixed(1)}×</span>
-              </div>
-            ))}
+            </div>
+            {/* Tailles Texte / Formes / Symboles — rangées en 3 colonnes alignées (libellé + valeur
+                au-dessus du curseur) au lieu d'une ligne qui se coupait n'importe où (retour Thomas 30/11). */}
+            <div style={{ display:'grid',gridTemplateColumns:'repeat(3, 104px)',columnGap:14,flexShrink:0,background:'#262626',borderRadius:10,padding:'5px 12px' }}>
+              {scaleCtls.map(s => (
+                <div key={s.lbl} title={s.title || s.lbl} style={{ display:'flex',flexDirection:'column',gap:2,minWidth:0 }}>
+                  <div style={{ display:'flex',justifyContent:'space-between',alignItems:'baseline',gap:4 }}>
+                    <span style={{ fontSize:11,color:'#bbb',fontWeight:700,letterSpacing:0.3,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis' }}>{s.title || s.lbl}</span>
+                    <span style={{ color:'#eee',fontSize:11,fontWeight:800 }}>{s.val.toFixed(1)}×</span>
+                  </div>
+                  <input type="range" min="0.3" max="5" step="0.1" value={s.val}
+                    onChange={e => { const v = parseFloat(e.target.value); s.set(v); if (s.key) _lsSet(s.key, String(v)); }}
+                    style={{ width:'100%',margin:0,accentColor:DA.red,cursor:'pointer' }}/>
+                </div>
+              ))}
+            </div>
           </div>}
           {/* Actions — même ligne que les outils (téléphone compris). */}
           <div style={{ display:'flex',gap:isMob?4:6,flexShrink:0,flex:'0 0 auto',justifyContent:'flex-end' }}>
+            {/* Supprimer la PHOTO ciblée dans la bande (PC) — à côté de Fermer. */}
+            {!isMob && onDeletePhoto && validPhotos.length > 0 && (
+              <button onClick={() => photoFocus != null && setConfirmDelPh(photoFocus)} disabled={photoFocus == null}
+                title={photoFocus != null ? 'Supprimer la photo sélectionnée (touche Suppr)' : "Cliquer d'abord une photo dans la bande du bas"}
+                style={{ padding:'8px 12px',borderRadius:8,background: photoFocus != null ? '#7f1d1d' : '#333',color: photoFocus != null ? 'white' : '#777',
+                  opacity: photoFocus != null ? 1 : 0.55, cursor: photoFocus != null ? 'pointer' : 'default',
+                  display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',gap:3,minWidth:50,minHeight:44 }}>
+                <Ic n="del" s={24}/>
+                <span style={{ fontSize:11,letterSpacing:0.3,whiteSpace:'nowrap' }}>Suppr. photo</span>
+              </button>
+            )}
             <button onClick={requestClose}
               style={{ padding:isMob?'8px 6px':'8px 12px',borderRadius:8,background:'#333',color:'#aaa',
                 display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',gap:3,minWidth:isMob?44:50,minHeight:44 }}
@@ -3123,7 +3165,7 @@ const Annotator = forwardRef(function Annotator({ bgImage, hqImage = null, saved
           <div style={{ position:'relative',width:'100%',height:'100%',display:'flex',alignItems:'center',justifyContent:'center' }}>
             <canvas ref={cvRef}
               style={{ ...(dispSize ? { width:dispSize.w, height:dispSize.h } : {}), maxWidth:'100%',maxHeight:'100%',display:'block',touchAction:'none',boxShadow:'0 0 40px rgba(0,0,0,0.5)',cursor:spaceDown?'grab':tool==='text'?'text':tool==='select'?'default':'crosshair',transform:`translate(${vt.px}px,${vt.py}px) scale(${vt.z})`,transformOrigin:'50% 50%' }}
-              onMouseDown={e => { if (showPalette) setShowPalette(false); if (toolDrawer) setToolDrawer(false); onStart(e); }} onMouseMove={onMove} onMouseUp={onEnd} onMouseLeave={onEnd}
+              onMouseDown={e => { if (showPalette) setShowPalette(false); if (toolDrawer) setToolDrawer(false); if (photoFocus != null) setPhotoFocus(null); onStart(e); }} onMouseMove={onMove} onMouseUp={onEnd} onMouseLeave={onEnd}
               onTouchStart={e => { if (showPalette) setShowPalette(false); if (toolDrawer) setToolDrawer(false); onStart(e); }} onTouchMove={onMove} onTouchEnd={onEnd}
               onContextMenu={e => { e.preventDefault(); finishPoly(); }}
               onDoubleClick={() => {
@@ -3378,6 +3420,19 @@ const Annotator = forwardRef(function Annotator({ bgImage, hqImage = null, saved
           </div>
         </div>
       )}
+      {confirmDelPh != null && validPhotos[confirmDelPh] && (
+        <div onClick={() => setConfirmDelPh(null)} style={{ position:'fixed', inset:0, zIndex:300, background:'rgba(0,0,0,0.6)', display:'flex', alignItems:'center', justifyContent:'center' }}>
+          <div onClick={e => e.stopPropagation()} style={{ background:'white', borderRadius:14, padding:20, width:340, boxShadow:'0 8px 30px rgba(0,0,0,0.5)', display:'flex', flexDirection:'column', gap:12 }}>
+            <ThumbImg src={validPhotos[confirmDelPh].data} width={320} alt="" style={{ width:'100%', height:170, objectFit:'cover', borderRadius:8 }}/>
+            <p style={{ margin:0, fontWeight:800, fontSize:15, color:DA.black, textAlign:'center' }}>Supprimer cette photo de l'observation ?</p>
+            <p style={{ margin:0, fontSize:12, color:DA.gray, textAlign:'center' }}>Son repère sur le plan est retiré aussi.</p>
+            <div style={{ display:'flex', gap:8 }}>
+              <button onClick={() => setConfirmDelPh(null)} style={{ flex:1, padding:11, borderRadius:10, border:'none', background:'#F3F4F6', fontWeight:700, cursor:'pointer' }}>Annuler</button>
+              <button autoFocus onClick={() => doDeletePhoto(confirmDelPh)} style={{ flex:1, padding:11, borderRadius:10, border:'none', background:'#B91C1C', color:'white', fontWeight:800, cursor:'pointer' }}>Supprimer</button>
+            </div>
+          </div>
+        </div>
+      )}
       {stripZoom && (
         <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.95)', zIndex:200, display:'flex', alignItems:'center', justifyContent:'center', pointerEvents:'none' }}>
           <img src={stripZoom} alt="" style={{ maxWidth:'96vw', maxHeight:'94vh', objectFit:'contain', borderRadius:6, boxShadow:'0 8px 50px rgba(0,0,0,0.7)' }}/>
@@ -3419,7 +3474,7 @@ const Annotator = forwardRef(function Annotator({ bgImage, hqImage = null, saved
                 onPointerUp={endStripLP}
                 onPointerCancel={endStripLP}
                 title={ph.name || `Photo ${i + 1}`}
-                style={{ position:'relative',flexShrink:0,padding:0,background:'none',border:`3px solid ${isLinkedToSel ? '#2563EB' : isActive ? DA.red : 'transparent'}`,borderRadius:8,overflow:'hidden',cursor:'pointer',outline:'none',transition:'border-color 0.15s,width 0.15s,height 0.15s' }}>
+                style={{ position:'relative',flexShrink:0,padding:0,background:'none',border:`3px solid ${isLinkedToSel ? '#2563EB' : isActive ? DA.red : photoFocus === i ? 'white' : 'transparent'}`,borderRadius:8,overflow:'hidden',cursor:'pointer',outline:'none',transition:'border-color 0.15s,width 0.15s,height 0.15s' }}>
                 <ThumbImg src={ph.data} width={320} alt="" style={{ width:sz,height:sz,objectFit:'cover',display:'block' }}/>
                 {ownLabel && (
                   <span style={{ position:'absolute', top:2, left:2, background: isLinkedToSel ? '#2563EB' : DA.red, color:'white', fontSize: photoStripBig ? 12 : 10, fontWeight:800, lineHeight:1, padding:'2px 4px', borderRadius:4, pointerEvents:'none', boxShadow:'0 1px 3px rgba(0,0,0,0.5)' }}>
