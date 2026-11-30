@@ -295,12 +295,6 @@ export default function RapportTab({ projet, onUpdate, exportRef = null, visiteI
       onUpdate({ rapportPageBreaks: curr.filter(x => x !== id) });
       return;
     }
-    // _uN = bloc de texte commençant à l'unité N : une ANCIENNE coupe y est stockée en _p(N-1).
-    const uMatch = id.match(/^(.+)_u(\d+)$/);
-    if (uMatch && curr.includes(`${uMatch[1]}_p${Number(uMatch[2]) - 1}`)) {
-      onUpdate({ rapportPageBreaks: curr.filter(x => x !== `${uMatch[1]}_p${Number(uMatch[2]) - 1}`) });
-      return;
-    }
     // _pmsN = bloc dérivé d'une coupure de texte — résoudre vers le vrai break _pN stocké
     const pmsMatch = id.match(/^(.+)_pms(\d+)$/);
     if (pmsMatch) {
