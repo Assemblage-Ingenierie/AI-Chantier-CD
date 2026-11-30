@@ -11,7 +11,7 @@ import { fetchPlanData, fetchPlanHdDataUrl } from '../../../lib/storage.js';
 import ObsDatesChip from '../../ui/ObsDatesChip.jsx';
 import { obsDatesInfo, zoneDatesInfo } from '../../../lib/obsDates.js';
 import { reportCrop } from '../../../lib/photoFrame.js';
-import { PLAN_PORTRAIT_MAXH, VXX_DEBUG, BIG_PORTRAIT_W, splitTextSegs } from './layout.js';
+import { PLAN_PORTRAIT_MAXH, VXX_DEBUG, BIG_PORTRAIT_W } from './layout.js';
 import { photoKey } from '../../../lib/photoMerge.js';
 import { ParaCutZone, PlanCutBar, PlanPageButton } from './controls.jsx';
 
@@ -368,7 +368,7 @@ export function PhotoCropEditor({ photo, initialX = 50, initialY = 50, initialZ 
 // Photo en cours de glisser dans le rapport (les rangées d'une observation sont des blocs séparés).
 let _photoDrag = null;
 
-export function ItemBlock({ item, ppl, onEdit, visitDate = null, locId = null, vpPhotoOffset = 0, vxxPhotoMap = null, mode = 'full', textContent, photoRow = null, photoCols = null, isLastPhotoRow = true, chunkNext = false, cutMode = false, onParaCut, onPhotoCropChange = null, onAnnotatePhoto = null, photoAnnotScales = { text: 1, shape: 1, symbol: 1 }, photoFit = null, onMovePhoto = null, isFirstPhotoRow = false, onSetRowCols = null, onSetBigW = null, onToggleBig = null, onDeletePhoto = null }) {
+export function ItemBlock({ item, ppl, onEdit, visitDate = null, locId = null, vpPhotoOffset = 0, vxxPhotoMap = null, mode = 'full', textContent, photoRow = null, photoCols = null, isLastPhotoRow = true, chunkNext = false, cutMode = false, onParaCut, onPhotoCropChange = null, onAnnotatePhoto = null, photoAnnotScales = { text: 1, shape: 1, symbol: 1 }, photoFit = null, onMovePhoto = null, isFirstPhotoRow = false, onSetRowCols = null, onSetBigW = null, onToggleBig = null, onDeletePhoto = null, textLines = null, lineStart = 0, textHtml = false }) {
   const allPhotos = (item.photos || []).filter(p => p.data || p.annotated);
   const urg    = URGENCE[item.urgence] || URGENCE.basse;
   const suivi  = item.suivi && item.suivi !== 'rien' ? SUIVI[item.suivi] : null;
@@ -628,27 +628,20 @@ export function ItemBlock({ item, ppl, onEdit, visitDate = null, locId = null, v
       )}
       {/* Commentaire */}
       {showComment && (
-        <div style={{ padding:'5px 9px', fontSize:10, fontFamily:"'Open Sans', sans-serif", fontWeight:400, color:'#000', lineHeight:1.5, textAlign:'justify', hyphens:'auto' }}>
-          {cutMode && onParaCut && (() => {
-            const ps = splitTextSegs(commentToShow || '');
-            if (ps.length < 2) return renderMarkup(commentToShow);
-            // CHAQUE segment est rendu en BLOC (display:block) : sans ça, renderMarkup d'un
-            // paragraphe seul renvoie du contenu INLINE → les segments se collaient sur la même
-            // ligne (« …Paris.La visite… ») → le texte se reflowait, la hauteur s'effondrait et
-            // le mode coupe ne ressemblait plus ni au mode normal ni au PDF. L'écart vertical
-            // reprend celui de renderMarkup (≈1.5em si paragraphes séparés par une ligne vide,
-            // sinon 0.3em) pour que les trois représentations coïncident.
-            const gap = /\n{2,}/.test(commentToShow || '') ? '1.5em' : '0.3em';
-            return ps.map((para, i) => (
+        // Blocs d'un même texte découpé : aucun espace ajouté à la jonction → le texte continue
+        // exactement comme s'il n'était pas coupé (rien ne « décale »).
+        <div style={{ padding:`${mode === 'cont' ? 0 : 5}px 9px ${chunkNext ? 0 : 5}px`, fontSize:10, fontFamily:"'Open Sans', sans-serif", fontWeight:400, color:'#000', lineHeight:1.5, textAlign:'justify', hyphens:'auto' }}>
+          {cutMode && onParaCut && textHtml && textLines?.length > 1 ? (
+            // Mode ciseaux : chaque LIGNE du bloc, rendue avec son HTML d'origine (identique au mode
+            // normal) ; ciseaux AVANT la ligne n → id global `${item.id}_l${n}` (= id du bloc qui
+            // commencera la nouvelle page) → la coupe tombe exactement à l'endroit cliqué.
+            textLines.map((line, i) => (
               <React.Fragment key={i}>
-                {i > 0 && <ParaCutZone paraId={`${item.id}_p${i - 1}`} onCut={onParaCut}/>}
-                <span style={{ display:'block', marginBottom: i < ps.length - 1 ? gap : 0 }}>
-                  {renderMarkup(para)}
-                </span>
+                {i > 0 && <ParaCutZone paraId={`${item.id}_l${lineStart + i}`} onCut={onParaCut}/>}
+                <div>{renderMarkup(line)}</div>
               </React.Fragment>
-            ));
-          })()}
-          {(!cutMode || !onParaCut) && renderMarkup(commentToShow)}
+            ))
+          ) : renderMarkup(commentToShow)}
         </div>
       )}
       {/* Photos — trois layouts : rangée paysage, portraits côte à côte, mosaïque

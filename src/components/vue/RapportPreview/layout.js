@@ -187,33 +187,17 @@ export function flattenBlocks(locs, plansEnFin, ppl = 2, paraBreaks = new Set(),
       if (isBrouillon(item)) { photoOffset += photos.length; continue; }
       const comment = item.commentaire?.trim() || '';
 
-      // Découpage texte : manuel (paraBreaks) sinon automatique (splitComment)
-      const paras = comment ? splitTextSegs(comment) : [];
-      const joinSep = /\n{2,}/.test(comment) ? '\n\n' : /\n/.test(comment) ? '\n' : ' ';
-      const hasManualSplit = paras.some((_, i) => paraBreaks.has(`${item.id}_p${i}`));
-
-      let textChunks;
-      if (hasManualSplit) {
-        const segs = []; let cur = [];
-        paras.forEach((p, i) => {
-          cur.push(p);
-          if (paraBreaks.has(`${item.id}_p${i}`) && i < paras.length - 1) {
-            segs.push(cur.join(joinSep)); cur = [];
-          }
-        });
-        if (cur.length) segs.push(cur.join(joinSep));
-        textChunks = segs.map((text, idx) => ({ text, id: idx === 0 ? item.id : `${item.id}_pms${idx}` }));
-      } else {
-        const auto = splitComment(comment);
-        textChunks = auto.map((text, idx) => ({ text, id: idx === 0 ? item.id : `${item.id}_c${idx}` }));
-      }
+      // Découpage en LIGNES regroupées en petits blocs (v2, voir chunkItemText) → la pagination
+      // remplit chaque page jusqu'en bas ; les sauts manuels tombent exactement où on a cliqué.
+      const textChunks = chunkItemText(item.id, comment, breaks, paraBreaks);
+      if (!textChunks.length) textChunks.push({ id: item.id, text: '', lines: [], start: 0 });
 
       // Blocs texte
       if (comment || !photos.length) {
-        textChunks.forEach(({ text, id }, idx) => {
+        textChunks.forEach(({ text, id, lines, start, html, legacyBreakId }, idx) => {
           if (text) {
             blocks.push({ type:'item', id, item, locId:loc.id, mode: idx === 0 ? 'text' : 'cont',
-              textContent:text, vpPhotoOffset:photoOffset, vxxPhotoMap,
+              textContent:text, textLines:lines, lineStart:start, textHtml:!!html, legacyBreakId: legacyBreakId || null, vpPhotoOffset:photoOffset, vxxPhotoMap,
               // la suite du texte vient dans le bloc suivant → cadre « ouvert » en bas (pas de section en plus)
               chunkNext: idx < textChunks.length - 1 });
           } else if (idx === 0 && !photos.length) {
@@ -346,7 +330,7 @@ export function buildPages(allBlocks, ppl, breaks, heights, opts = {}) {
 
   for (let i = 0; i < allBlocks.length; i++) {
     const block = allBlocks[i];
-    if (breaks.has(block.id)) flush();
+    if (breaks.has(block.id) || block.legacyBreakId) flush(); // saut forcé (ou ancienne coupe de texte)
     const h = hOf(block);
     const p = gridH[block.id] || 0;
     if (blocks.length && !fits(h, p)) {
@@ -574,4 +558,146 @@ export function chunkByHeight(heights, firstAvail, otherAvail) {
     left -= hh;
   });
   return pages;
+}
+
+// ── DÉCOUPAGE DES TEXTES EN PAGES, v2 (retour Thomas 30/11 — texte long de Pierre) ─────────────
+// Problèmes d'origine : morceaux de 2 500 caractères qui ne se coupaient pas au bas de la page
+// (grand vide ou débordement), ciseaux numérotés par morceau (coupe au mauvais endroit), coupe
+// manuelle qui reformatait le texte (« ça décale tout »).
+// Leçon de la v1 (#426, annulée) : un texte réel est souvent IMBRIQUÉ (un bloc qui contient tout,
+// des <br>, des retours à la ligne bruts…) → découper « au 1er niveau » ne donnait qu'UN bloc.
+// Ici le texte est découpé en LIGNES exactement comme le rendu du rapport (renderHtml) les
+// affiche : chaque paragraphe, <br>, retour à la ligne → une ligne ; listes, tableaux et images
+// restent entiers. Chaque ligne garde sa mise en forme (gras, italique, couleur…). Les lignes
+// sont regroupées en petits blocs que la pagination place jusqu'en bas de page.
+export const TEXT_BLOCK_CHARS = 450;   // ≈ 7 lignes par bloc
+const GIANT_LINE_CHARS = 700;          // ligne plus longue → coupée en fin de phrase
+
+const escTxt = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const BLOCK_TAGS = new Set(['div', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote']);
+
+// Coupe un fragment HTML en morceaux de ~maxChars visibles, en fin de phrase et hors balise ouverte.
+function splitInlineHtml(inner, maxChars) {
+  const pieces = [];
+  let depth = 0, last = 0, lastCut = -1;
+  const re = /<(\/?)([a-z0-9]+)\b[^>]*?(\/?)>|([.!?…])(\s+)/gi;
+  let m;
+  while ((m = re.exec(inner))) {
+    if (m[2]) {
+      const selfClose = m[3] === '/' || /^(br|img|hr)$/i.test(m[2]);
+      if (!selfClose) depth += m[1] ? -1 : 1;
+      continue;
+    }
+    if (depth <= 0) lastCut = m.index + 1 + m[5].length;
+    if (stripMarkup(inner.slice(last, m.index + 1)).length >= maxChars && lastCut > last) {
+      pieces.push(inner.slice(last, lastCut)); last = lastCut; lastCut = -1;
+    }
+  }
+  if (last < inner.length) pieces.push(inner.slice(last));
+  return pieces.filter(p => p.trim());
+}
+
+// Lignes d'un commentaire HTML (chaque ligne = fragment HTML autonome qui s'affiche comme dans le
+// texte complet). Texte non HTML → null (géré à part).
+export function textLines(html) {
+  if (!html || typeof document === 'undefined' || !/<[a-z][^>]*>|&[a-z]+;/i.test(html)) return null;
+  const root = document.createElement('div');
+  root.innerHTML = html;
+  const lines = [];
+  let cur = '', has = false;
+  const flush = () => { if (has) { lines.push(`<div>${cur}</div>`); cur = ''; has = false; } };
+  const wrapOf = (el) => { const o = el.cloneNode(false).outerHTML; return [o.slice(0, o.indexOf('>') + 1), `</${el.tagName.toLowerCase()}>`]; };
+  const wrap = (stack, s) => stack.reduceRight((acc, [o, c]) => o + acc + c, s);
+  const walk = (node, stack) => {
+    if (node.nodeType === 3) {
+      node.textContent.split('\n').forEach((part, i) => {
+        if (i > 0) flush();
+        if (!part || (!has && !part.trim())) return;
+        cur += wrap(stack, escTxt(part)); has = true;
+      });
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    const tag = node.tagName.toLowerCase();
+    if (tag === 'br') { if (!has) lines.push('<div><br></div>'); else flush(); return; }
+    if (tag === 'img' || tag === 'ul' || tag === 'ol' || tag === 'li' || tag === 'table' || tag === 'hr'
+      || (node.getAttribute && node.getAttribute('data-grid') != null)) {
+      flush(); lines.push(wrap(stack, node.outerHTML)); return;
+    }
+    if (BLOCK_TAGS.has(tag)) {
+      flush();
+      const before = lines.length;
+      for (const c of node.childNodes) walk(c, stack);
+      if (has) flush();
+      else if (lines.length === before && lines.length > 0) lines.push('<div><br></div>'); // ligne vide
+      return;
+    }
+    const w = wrapOf(node);
+    for (const c of node.childNodes) walk(c, [...stack, w]);
+  };
+  for (const c of root.childNodes) walk(c, []);
+  flush();
+  // Ligne géante → coupée en fin de phrase (chaque morceau reste une ligne autonome).
+  const out = [];
+  for (const l of lines) {
+    const mm = l.match(/^<div>([\s\S]*)<\/div>$/);
+    if (mm && stripMarkup(l).length > GIANT_LINE_CHARS) {
+      const parts = splitInlineHtml(mm[1], GIANT_LINE_CHARS * 0.75);
+      if (parts.length > 1) { parts.forEach(p => out.push(`<div>${p.trim()}</div>`)); continue; }
+    }
+    out.push(l);
+  }
+  return out;
+}
+
+const lineWeight = (u) => {
+  const t = stripMarkup(u).length;
+  const img = (String(u).match(/<img\b/gi) || []).length * 1000;
+  return img + Math.max(t, 60); // une ligne courte/vide occupe quand même une ligne (~60 car.)
+};
+const flat = (t) => stripMarkup(t || '').replace(/\s+/g, '');
+
+// Blocs de texte d'une observation : [{ id, text, start, legacyBreakId }].
+//  • `${itemId}_l${n}` = bloc qui commence à la ligne n ; un saut de page manuel y est stocké
+//    sous ce même id (le bandeau « × Supprimer » le retire).
+//  • Ancienne coupe `${itemId}_p${i}` (après le i-ème paragraphe de l'ancien découpage) :
+//    convertie sur la ligne qui commence au même endroit du texte (rien n'est perdu).
+export function chunkItemText(itemId, comment, breaks = new Set(), paraBreaks = new Set(), maxChars = TEXT_BLOCK_CHARS) {
+  const text = comment || '';
+  if (!text.trim()) return [];
+  let lines = textLines(text);
+  let html = true;
+  if (!lines) { // texte brut (ancien format) : lignes séparées par \n, rendues ensemble
+    html = false;
+    lines = text.split('\n');
+  }
+  if (!lines.length) return [{ id: itemId, text, start: 0 }];
+  // Anciennes coupes _p{i} → position dans le texte → ligne.
+  const legacy = new Map();
+  const pIdx = [...paraBreaks].map(id => { const m = id.match(/^(.+)_p(\d+)$/); return m && m[1] === itemId ? Number(m[2]) : null; }).filter(n => n != null);
+  if (pIdx.length) {
+    const parts = splitTextSegs(text);
+    const cum = []; let acc = 0;
+    for (const p of parts) { acc += flat(p).length; cum.push(acc); }
+    const starts = []; let a = 0;
+    for (const l of lines) { starts.push(a); a += flat(l).length; }
+    for (const i of pIdx) {
+      if (i >= parts.length - 1) continue;
+      const n = starts.findIndex((s, k) => k > 0 && s >= cum[i]);
+      if (n > 0) legacy.set(n, `${itemId}_p${i}`);
+    }
+  }
+  const chunks = [];
+  let cur = null;
+  lines.forEach((l, n) => {
+    const w = lineWeight(l);
+    const forced = n > 0 && (breaks.has(`${itemId}_l${n}`) || legacy.has(n));
+    if (!cur || forced || (cur.w + w > maxChars && cur.lines.length)) {
+      cur = { id: n === 0 ? itemId : `${itemId}_l${n}`, start: n, lines: [], w: 0, legacyBreakId: forced && !breaks.has(`${itemId}_l${n}`) ? legacy.get(n) : null };
+      chunks.push(cur);
+    }
+    cur.lines.push(l); cur.w += w;
+  });
+  return chunks.map(c => ({ id: c.id, start: c.start, lines: c.lines, html, legacyBreakId: c.legacyBreakId || null,
+    text: html ? c.lines.join('') : c.lines.join('\n') }));
 }
