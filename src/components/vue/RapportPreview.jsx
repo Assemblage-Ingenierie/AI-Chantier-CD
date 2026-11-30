@@ -29,19 +29,21 @@ const ANNEX_PAGE_MAXW = 1400; // ~170 dpi A4 : lisible pour du texte, compact à
 // useLayoutEffect → mesure synchrone avant le premier paint, évite le flash.
 function usePreviewScale(scrollRef) {
   const [scale, setScale] = useState(1);
+  const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
     const update = () => {
       if (!scrollRef.current) return;
       const cw = scrollRef.current.clientWidth;
       const next = Math.min(1, (cw - 32) / PW);
       setScale(prev => prev === next ? prev : next);
+      setWidth(prev => prev === cw ? prev : cw);
     };
     update();
     const ro = new ResizeObserver(update);
     if (scrollRef.current) ro.observe(scrollRef.current);
     return () => ro.disconnect();
   }, [scrollRef]);
-  return scale;
+  return [scale, width];
 }
 
 // Cache SESSION des images encodées pour le PDF (source × définition × qualité → data URL).
@@ -339,10 +341,22 @@ const RapportPreview = React.forwardRef(function RapportPreview({ projet, locali
   const containerRef = useRef();
   const scrollRef    = useRef();
   const pageRefs     = useRef([]);
-  const fitScale = usePreviewScale(scrollRef);
+  const [fitScale, viewW] = usePreviewScale(scrollRef);
   // Zoom choisi par l'utilisateur (PC : curseur en haut du panneau, ou Ctrl + molette sur l'aperçu —
   // demande Thomas 30/11 : la molette du navigateur zoomait toute l'application).
   const scale = fitScale * (userZoom || 1);
+  // Zoom : garder le MÊME endroit au centre de l'écran (sinon la feuille « saute »).
+  const prevScaleRef = useRef(scale);
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    const prev = prevScaleRef.current;
+    prevScaleRef.current = scale;
+    if (!el || !prev || prev === scale) return;
+    const r = scale / prev;
+    const cy = el.scrollTop + el.clientHeight / 2;
+    el.scrollTop = Math.max(0, cy * r - el.clientHeight / 2);
+    if (el.scrollWidth > el.clientWidth) el.scrollLeft = Math.max(0, (el.scrollWidth - el.clientWidth) / 2);
+  }, [scale]);
   const onUserZoomRef = useRef(onUserZoom); onUserZoomRef.current = onUserZoom;
   const userZoomRef = useRef(userZoom); userZoomRef.current = userZoom;
   useEffect(() => {
@@ -911,7 +925,10 @@ const RapportPreview = React.forwardRef(function RapportPreview({ projet, locali
           </div>
         </div>
         {/* Centré sur la largeur totale du viewport (pas seulement la zone preview) */}
-        <div style={{ width: PW, marginLeft:`calc(max(10px, 50vw - ${panelW}px - ${Math.round(PW * scale / 2)}px))`, marginRight:0, zoom: scale, display:'flex', flexDirection:'column', alignItems:'center' }}>
+        {/* Page CENTRÉE dans la zone d'aperçu quel que soit le zoom (retour Thomas 30/11 : « ça fait
+            bouger la feuille quand je zoome »). La marge d'un élément zoomé est elle-même multipliée
+            par le zoom → on la divise par `scale` ; au-delà de la largeur, 10 px + défilement. */}
+        <div style={{ width: PW, marginLeft: `${Math.max(10, ((viewW || 0) - PW * scale) / 2) / scale}px`, marginRight:0, zoom: scale, display:'flex', flexDirection:'column', alignItems:'center' }}>
 
         {/* ── PAGE DE GARDE (page 1) ── */}
         <div ref={el => { pageRefs.current[0] = el; }} style={{ marginTop:20 }}>
