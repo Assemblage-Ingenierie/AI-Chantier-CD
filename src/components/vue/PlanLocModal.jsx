@@ -7,7 +7,7 @@ import Annotator from './Annotator.jsx';
 import PdfPagePicker from './PdfPagePicker.jsx';
 import { freezeVpNumsForZone } from '../../lib/vpNumbering.js';
 
-export default function PlanLocModal({ loc, planLibrary, onClose, onSave, onDeletePlan, onRenamePlan, onAddToLibrary, items, autoAnnot, annotIdx, vpNumByPath = null, vpBase = 0, onUploadHd = null, placePhotoIdx = null, planFolders = [] }) {
+export default function PlanLocModal({ loc, planLibrary, onClose, onSave, onDeletePlan, onRenamePlan, onAddToLibrary, items, autoAnnot, annotIdx, vpNumByPath = null, vpBase = 0, onUploadHd = null, placePhotoIdx = null, planFolders = [], onDeletePhoto = null }) {
   // Unified plans list — first = primary (planId/planBg/planAnnotations), rest = extra
   const [plans, setPlans] = useState(() => {
     const result = [];
@@ -189,6 +189,7 @@ export default function PlanLocModal({ loc, planLibrary, onClose, onSave, onDele
         hqImage={hqImageData}
         savedPaths={p?.planAnnotations?.paths || []}
         photos={zonePhotos}
+        onDeletePhoto={onDeletePhoto}
         placePhotoIdx={placePhotoIdx}
         locId={loc?.id ?? null}
         photoVpNums={photoVpNums}
