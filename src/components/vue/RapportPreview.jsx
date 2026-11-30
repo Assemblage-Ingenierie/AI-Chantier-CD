@@ -919,7 +919,7 @@ const RapportPreview = React.forwardRef(function RapportPreview({ projet, locali
                   ? <PlanBlock loc={block.loc} annotScale={annotScale} planLibrary={projet.planLibrary} cutMode={false} pageBreaks={pageBreaks} onCut={handleCut} vpNumByPath={vpNumByPath} onEditPlan={onEditPlan} plansSubset={block.plansSubset ?? null} topBreakId={block.topBreakId ?? null} onOrient={handlePlanOrient} onFullPage={onFullPage}/>
                   : block.type === 'itemplan'
                   ? <ItemPlanBlock plan={block.plan} planNom={block.planNom} annotScale={annotScale} vpNumByPath={vpNumByPath} onFullPage={onFullPage ? () => onFullPage(block.id.replace(/^(.*)_iplan(\d+)$/, 'i:$1:$2')) : null}/>
-                  : <ItemBlock item={block.item} ppl={ppl} visitDate={projet.dateVisite} mode={block.mode ?? 'full'} textContent={block.textContent} locId={block.locId} vpPhotoOffset={block.vpPhotoOffset ?? 0} vxxPhotoMap={block.vxxPhotoMap} photoRow={block.photoRow} photoCols={block.photoCols} isLastPhotoRow={block.isLastPhotoRow ?? true} chunkNext={!!block.chunkNext} annotScale={annotScale}/>
+                  : <ItemBlock item={block.item} ppl={ppl} visitDate={projet.dateVisite} mode={block.mode ?? 'full'} textContent={block.textContent} textLines={block.textLines} lineStart={block.lineStart ?? 0} textHtml={!!block.textHtml} locId={block.locId} vpPhotoOffset={block.vpPhotoOffset ?? 0} vxxPhotoMap={block.vxxPhotoMap} photoRow={block.photoRow} photoCols={block.photoCols} isLastPhotoRow={block.isLastPhotoRow ?? true} chunkNext={!!block.chunkNext} annotScale={annotScale}/>
                 }
               </div>
             ))}
@@ -948,8 +948,9 @@ const RapportPreview = React.forwardRef(function RapportPreview({ projet, locali
 
         {/* ── PAGES OBSERVATIONS ── */}
         {pages.map((pageBlocks, pi) => {
-          const firstId     = pageBlocks[0]?.id;
-          const firstForced = breaks.has(firstId);
+          // Ancienne coupe de texte (_pN) convertie sur une ligne : le bandeau la retire sous son id d'origine.
+          const firstId     = pageBlocks[0]?.legacyBreakId || pageBlocks[0]?.id;
+          const firstForced = breaks.has(firstId) || !!pageBlocks[0]?.legacyBreakId;
           const pageNum     = coverPageCount + 1 + pi;
           return (
             <React.Fragment key={pi}>
@@ -989,7 +990,7 @@ const RapportPreview = React.forwardRef(function RapportPreview({ projet, locali
                           ? <ItemPlanBlock plan={block.plan} planNom={block.planNom} annotScale={annotScale} vpNumByPath={vpNumByPath} onFullPage={onFullPage ? () => onFullPage(block.id.replace(/^(.*)_iplan(\d+)$/, 'i:$1:$2')) : null}/>
                           : <ItemBlock item={block.item} ppl={ppl} mode={block.mode ?? 'full'}
                               visitDate={projet.dateVisite}
-                              textContent={block.textContent}
+                              textContent={block.textContent} textLines={block.textLines} lineStart={block.lineStart ?? 0} textHtml={!!block.textHtml}
                               onEdit={onUpdateItem ? () => setEditingItem({ item: block.item, locId: block.locId }) : null}
                               locId={block.locId}
                               vpPhotoOffset={block.vpPhotoOffset ?? 0}
