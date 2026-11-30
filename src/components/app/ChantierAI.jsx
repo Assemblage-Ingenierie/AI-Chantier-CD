@@ -308,6 +308,10 @@ export default function ChantierAI({ profile, session, onLogout, onProfileSaved 
   }, []);
   // Activation alternative : 5 taps rapides sur le coin haut-gauche (marche dans la PWA
   // installée, sans manipuler l'URL). Bascule le diagnostic et persiste le flag.
+  // ⚠️ Écoute PASSIVE au niveau window (capture) : AUCUN élément posé sur le coin. L'ancienne
+  // zone invisible (div fixe 44×44, z-index 100000) recouvrait le bouton « ← Retour » des écrans
+  // projet/visite → le retour ne répondait plus sur mobile (diag 30/11). Ici le tap continue
+  // vers le bouton situé dessous ; on ne fait que compter.
   const tapCntRef = useRef(0);
   const tapTimerRef = useRef(null);
   const onDebugTap = useCallback(() => {
@@ -323,6 +327,11 @@ export default function ChantierAI({ profile, session, onLogout, onProfileSaved 
       });
     }
   }, []);
+  useEffect(() => {
+    const onCornerTap = (e) => { if (e.clientX <= 44 && e.clientY <= 44) onDebugTap(); };
+    window.addEventListener('pointerup', onCornerTap, true);
+    return () => window.removeEventListener('pointerup', onCornerTap, true);
+  }, [onDebugTap]);
 
   // Journal PERSISTANT (localStorage) → survit à la fermeture de l'app, pour voir le retour
   // qui ferme. `i=` = position réelle dans l'historique (Navigation API). Un « mount » au
@@ -536,8 +545,8 @@ export default function ChantierAI({ profile, session, onLogout, onProfileSaved 
   return (
     <div style={{ display:'flex',flexDirection:'column',height:'100dvh',width:'100%',fontFamily:"'Inter',system-ui,sans-serif",background:DA.grayXL }}>
 
-      {/* Zone invisible (coin haut-gauche) : 5 taps activent le diagnostic retour (#navdebug) */}
-      <div onClick={onDebugTap} style={{ position:'fixed', top:0, left:0, width:44, height:44, zIndex:100000, background:'transparent' }} />
+      {/* Diagnostic retour (#navdebug) : 5 taps dans le coin haut-gauche, écoutés au niveau
+          window (cf. onCornerTap) — plus de zone invisible qui masquait le bouton « ← Retour ». */}
 
       {/* Barre d'état iOS (notch/Dynamic Island) : en PWA black-translucent le contenu passe
           SOUS la barre système. Cet espaceur réserve la zone UNE SEULE FOIS pour toute l'app —
