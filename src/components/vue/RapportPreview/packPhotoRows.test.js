@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { packPhotoRows } from './layout.js';
-import { activeRowCols, setRowColsFor, photoListSig, chunkByHeight } from './layout.js';
+import { activeRowCols, setRowColsFor, photoListSig, chunkByHeight, buildPages, estimateBlockH } from './layout.js';
 
 const order = (rows) => rows.flatMap(r => (r.kind === 'mosaic'
   ? (r.side === 'right' ? [...r.stackIdxs, r.portraitIdx] : [r.portraitIdx, ...r.stackIdxs])
@@ -127,5 +127,22 @@ describe('tableau récapitulatif sur plusieurs pages', () => {
   });
   it('ligne plus haute qu\'une page : seule sur sa page', () => {
     expect(chunkByHeight([20, 500, 20], 100, 100)).toEqual([[0], [1], [2]]);
+  });
+});
+
+describe('pagination : bloc vide mesuré à 0 (30/11, « Maison façade »)', () => {
+  it('un en-tête vide (0 px) ne repousse pas les photos à la page suivante', () => {
+    const item = { id: 'it', titre: '', commentaire: '', photos: [{ data: 'x' }, { data: 'y' }, { data: 'z' }, { data: 'w' }] };
+    const blocks = [
+      { type: 'zone', id: 'Z' },
+      { type: 'item', id: 'it', item, mode: 'full' },
+      { type: 'item', id: 'it_ph', item, mode: 'photos', photoRow: { kind: 'landscape', idxs: [0, 1] } },
+    ];
+    const pages = buildPages(blocks, 2, new Set(), { Z: 42, it: 0, it_ph: 300 }, { avail: 700 });
+    expect(pages).toHaveLength(1);
+  });
+  it('estimation d\'un en-tête sans texte : ne compte pas les photos (affichées dans leurs rangées)', () => {
+    const item = { id: 'it', titre: 'T', commentaire: '', photos: Array.from({ length: 6 }, () => ({ data: 'x' })) };
+    expect(estimateBlockH({ type: 'item', id: 'it', item, mode: 'full' }, 2)).toBeLessThan(100);
   });
 });

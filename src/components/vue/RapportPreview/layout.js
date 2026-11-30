@@ -126,7 +126,9 @@ export function estimateBlockH(block, ppl) {
   const txt  = stripMarkup(block.textContent ?? item.commentaire ?? '');
   let h = mode === 'cont' ? 20 : 52;
   if (mode !== 'photos' && txt) h += Math.ceil(txt.length / 65) * 16;
-  if (mode !== 'text' && mode !== 'cont') {
+  // Les photos ne s'affichent QUE dans les blocs-rangée (mode 'photos') : un en-tête (mode 'full')
+  // n'en contient aucune → ne pas les compter (sinon en-tête vide estimé à plusieurs centaines de px).
+  if (mode === 'photos') {
     // Blocs-rangée (photoRow) : hauteur d'UNE rangée selon le layout (paysage 4:3,
     // portraits/mosaïque ≈ hauteur d'un 3:4). Sinon estimation classique multi-rangées.
     const row = block.photoRow;
@@ -321,7 +323,11 @@ export function buildPages(allBlocks, ppl, breaks, heights, opts = {}) {
   // Sauts AUTOMATIQUES annulés à la main (outil saut de page, retour Thomas 24/11 : « ça saute
   // tout seul alors qu'il y a du vide ») : ce bloc reste sur la page courante.
   const noBreak = opts.noBreak || new Set();
-  const hOf = (b) => (heights && heights[b.id]) || estimateBlockH(b, ppl);
+  // Hauteur MESURÉE, 0 compris : un bloc vide (en-tête d'une observation sans titre ni texte,
+  // photos seules) mesure 0 px — avant, 0 était pris pour « pas mesuré » et remplacé par une
+  // estimation de plusieurs centaines de px → titre seul en bas de page, photos repoussées à la
+  // suivante, et supprimer le saut n'y changeait rien (retour Thomas 30/11, « Maison façade »).
+  const hOf = (b) => (heights && heights[b.id] != null ? heights[b.id] : estimateBlockH(b, ppl));
   const pages  = [];
   let blocks   = [];
   let H = 0, P = 0;
