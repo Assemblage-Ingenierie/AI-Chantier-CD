@@ -18,7 +18,9 @@ const CASCADE = {
 };
 
 // maxRows : plafond de lignes par réponse, comme PostgREST (`max-rows`, 1000 par défaut sur Supabase).
-export function createFakeSupabase({ maxRows = Infinity } = {}) {
+// history : reproduit le trigger aichantier_log_history (ancienne version des observations
+// modifiées → aichantier_history, op UPDATE) — désactivé par défaut.
+export function createFakeSupabase({ maxRows = Infinity, history = false } = {}) {
   const T = {};
   const deleted = []; // { table, id }
   const table = (t) => (T[t] ??= []);
@@ -59,6 +61,9 @@ export function createFakeSupabase({ maxRows = Infinity } = {}) {
       }
       for (const r of st.rows) {
         const ex = table(t).find(x => x.id === r.id);
+        if (ex && history && t === 'aichantier_localisation_items') {
+          table('aichantier_history').push({ id: table('aichantier_history').length + 1, table_name: t, row_id: String(ex.id), op: 'UPDATE', old_row: { ...ex }, changed_at: new Date().toISOString() });
+        }
         if (ex) Object.assign(ex, r); else table(t).push({ ...r });
       }
       return { data: null, error: null };

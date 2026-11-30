@@ -6,7 +6,14 @@ import { logEvent, logWarn } from './logger.js';
 import { getPlanHd, setPlanHd, getPlanPdf, setPlanPdf, delPlanPdf, setPlanThumbs } from './planThumbCache.js';
 import { getDeletedIds, addTombstone, liftTombstone, TOMBSTONE_KEYS } from './tombstones.js';
 import { itemMetaToRow, itemMetaFromRow } from './obsDates.js';
-import { getBase, setBase, seedBase, pruneBase, flushBase, clearBase, itemRowSig, visitSig, syncDecision, mergeGroups, nextBase, ITEM_GROUPS, visitMeta } from './syncBase.js';
+import { getBase, setBase, seedBase, pruneBase, flushBase, clearBase, itemRowSig, visitSig, syncDecision, mergeGroups, nextBase, ITEM_GROUPS, visitMeta, resolveTextClash } from './syncBase.js';
+import { merge3 } from './liveText.js';
+
+// Observations dont le texte a été FUSIONNÉ à la sauvegarde (conflit hors ligne) → le hook
+// useProjets recharge le projet pour afficher la fusion.
+const _textMergedListeners = new Set();
+export function onTextMerged(cb) { _textMergedListeners.add(cb); return () => _textMergedListeners.delete(cb); }
+function notifyTextMerged(projectId) { _textMergedListeners.forEach(cb => { try { cb(projectId); } catch { /* */ } }); }
 import { addDeletedItem } from './recoveryBin.js';
 
 // 30 jours (au lieu de 7) : à chaque expiration, l'URL signée change → le cache HTTP du
@@ -1974,6 +1981,7 @@ async function saveRemote(ps, dirtyIds = null) {
     const sentItemSigs = [];
     const posUpdates = [];
     let keptServerItems = 0;
+    const textMergedProjects = new Set();
     for (const row of allItems) {
       const srv = srvItemById?.get(row.id);
       const lSig = itemRowSig(row);
@@ -1997,7 +2005,26 @@ async function saveRemote(ps, dirtyIds = null) {
               : (srv[c] ?? null);
           }
         });
+        // Même texte modifié des deux côtés : fusion à trois à partir du texte de départ retrouvé
+        // dans l'historique serveur (cf. resolveTextClash). Échec → comportement d'avant ci-dessous.
+        let textMerged = false;
+        if (m && m.clash) {
+          try {
+            const { data: hist } = await sb.from('aichantier_history').select('old_row')
+              .eq('table_name', 'aichantier_localisation_items').eq('row_id', String(row.id)).eq('op', 'UPDATE')
+              .order('changed_at', { ascending: false }).limit(50);
+            const r = resolveTextClash({ row, srv, localSig: lSig, serverSig: sSig, base, pastRows: (hist || []).map(h => h.old_row), merge: merge3 });
+            if (!r.unresolved && Object.keys(r.texts).length) {
+              Object.assign(merged, r.texts);
+              textMerged = true;
+              logWarn('saveRemote.itemTextMerged', { projet: p.id, item: row.id });
+            }
+          } catch { /* historique indisponible → comportement d'avant */ }
+        }
+        // Base = version LOCALE des groupes envoyés (nextBase) : après une fusion, le serveur porte
+        // le texte fusionné ≠ local → le rechargement (notifyTextMerged) le reprend dans l'écran.
         itemsToSend.push(merged); sentItemSigs.push([row.id, m ? nextBase(lSig, base, m.pick) : lSig]);
+        if (textMerged) { textMergedProjects.add(p.id); continue; }
         if (!m || m.clash) {
           // Modifiée ici ET ailleurs : la version locale (édition en cours) part, l'autre est
           // copiée dans la corbeille de récupération de cet appareil (restaurable à côté).
@@ -2017,6 +2044,9 @@ async function saveRemote(ps, dirtyIds = null) {
       }
     }
     if (keptServerItems) logWarn('saveRemote.itemKeptServer', { projet: p.id, n: keptServerItems });
+    // L'écran de cet appareil affiche encore SA version : on le recharge (après l'envoi) pour qu'il
+    // montre le texte fusionné — sinon une nouvelle frappe renverrait l'ancien texte local.
+    if (textMergedProjects.size) setTimeout(() => textMergedProjects.forEach(notifyTextMerged), 0);
 
     // ── Parallèle : suppr items retirés (batch) + upsert items + prefetch photos
     const deleteRemovedItemsPromise = allRemovedItemIds.length > 0

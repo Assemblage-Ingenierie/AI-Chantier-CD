@@ -57,6 +57,13 @@ export function flushBase() {
   try { localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(mapOf()))); _dirty = false; }
   catch { /* quota / mode privé : la base reste en mémoire pour la session */ }
 }
+// Écriture groupée (une seule pour toutes les reprises d'un même rechargement) : la base doit
+// survivre à une fermeture de l'app avant la prochaine sauvegarde.
+let _flushTimer = null;
+function scheduleFlush() {
+  if (_flushTimer) return;
+  _flushTimer = setTimeout(() => { _flushTimer = null; flushBase(); }, 0);
+}
 export function clearBase() {
   _map = new Map(); _dirty = false;
   try { localStorage.removeItem(KEY); } catch { /* indisponible */ }
@@ -119,6 +126,31 @@ export function mergeGroups(localSig, serverSig, base) {
     return 'L';
   });
   return { pick, clash };
+}
+
+// CONFLIT DE TEXTE (diag 30/11 : téléphone hors ligne + PC en ligne sur la MÊME observation → le
+// texte du PC disparaissait sans prévenir). Pour le titre et le commentaire modifiés des DEUX côtés,
+// on retrouve le texte de DÉPART (celui dont l'empreinte est la base de cet appareil) parmi les
+// versions passées de la ligne (historique serveur aichantier_history), puis on FUSIONNE à trois
+// (merge3 : chaque modification gardée à sa place). Base introuvable → non résolu (l'appelant garde
+// le comportement d'avant : version locale + copie de l'autre dans la corbeille).
+// Retour : { texts: { titre?, commentaire? } (fusionnés), unresolved: bool (un groupe en conflit
+// n'a pas pu être fusionné, y compris statut / dates / annotations) }.
+const TEXT_GROUPS = [0, 1]; // indices de ITEM_GROUPS : ['titre'], ['commentaire']
+export function resolveTextClash({ row, srv, localSig, serverSig, base, pastRows, merge }) {
+  const L = localSig.split('.'), S = serverSig.split('.'), B = (base || '').split('.');
+  const texts = {};
+  let unresolved = false;
+  L.forEach((l, gi) => {
+    const clash = l !== B[gi] && S[gi] !== B[gi] && S[gi] !== l;
+    if (!clash) return;
+    if (!TEXT_GROUPS.includes(gi)) { unresolved = true; return; }
+    const col = ITEM_GROUPS[gi][0];
+    const past = (pastRows || []).find(r => r && hashStr(stableStringify([r[col] ?? ''])) === B[gi]);
+    if (!past) { unresolved = true; return; }
+    texts[col] = merge(past[col] ?? '', row[col] ?? '', srv[col] ?? '');
+  });
+  return { texts, unresolved };
 }
 
 // Base à retenir après l'envoi d'une fusion : groupes envoyés (L) → version locale ; groupes repris
@@ -185,14 +217,40 @@ export function adoptRemoteItemText(localItem, remoteItem) {
   if (!base) return localItem;
   const B = base.split('.'), L = stateItemSig(localItem), R = stateItemSig(remoteItem);
   let out = localItem;
+  let nextB = null;
   ITEM_STATE_GROUPS.forEach((fields, gi) => {
     if (L[gi] !== B[gi] || R[gi] === B[gi]) return; // modifié ici, ou inchangé au serveur
     out = { ...out };
     for (const f of fields) {
       if (remoteItem[f] === undefined) delete out[f]; else out[f] = remoteItem[f];
     }
+    (nextB ??= [...B])[gi] = R[gi];
   });
+  // La version reprise du serveur devient la base de cet appareil pour ces groupes (diag 30/11) :
+  // sinon, si on modifie ce texte hors ligne avant la prochaine sauvegarde, le texte de départ
+  // (introuvable sous l'ancienne empreinte) empêchait la fusion à trois → un texte était écrasé.
+  if (nextB) { setBase(`i:${localItem.id}`, nextB.join('.')); scheduleFlush(); }
   return out;
+}
+
+// Après un (re)chargement : là où l'écran affiche EXACTEMENT la version du serveur, celle-ci devient
+// la base de l'appareil (même effet que la décision « same » d'une sauvegarde, mais tout de suite).
+// Sans ceci, un projet repris en bloc du serveur gardait une base périmée : un texte modifié ensuite
+// hors ligne en même temps qu'ailleurs ne pouvait pas être fusionné (diag 30/11, conflits en chaîne).
+export function alignBaseWithServer(remotePs, statePs) {
+  const remoteItems = new Map();
+  for (const p of remotePs || []) for (const v of p?.visites || []) for (const l of v?.localisations || []) for (const it of l?.items || []) if (it?.id) remoteItems.set(it.id, it);
+  let changed = false;
+  for (const p of statePs || []) for (const v of p?.visites || []) for (const l of v?.localisations || []) for (const it of l?.items || []) {
+    const r = it?.id && remoteItems.get(it.id);
+    const base = r && getBase(`i:${it.id}`);
+    if (!base) continue;
+    const B = base.split('.'), L = stateItemSig(it), R = stateItemSig(r);
+    let nb = null;
+    for (let gi = 0; gi < ITEM_STATE_GROUPS.length; gi++) if (L[gi] === R[gi] && B[gi] !== R[gi]) (nb ??= [...B])[gi] = R[gi];
+    if (nb) { setBase(`i:${it.id}`, nb.join('.')); changed = true; }
+  }
+  if (changed) scheduleFlush();
 }
 
 export function adoptRemoteVisitMeta(localVisit, remoteVisit) {
