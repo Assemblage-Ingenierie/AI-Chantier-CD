@@ -1,5 +1,11 @@
 // ─── PDF.js loader ──────────────────────────────────────────────────────────
+// 1er choix : copie LOCALE (public/vendor/…, même version que le CDN), servie par l'app et
+// pré-cachée par le service worker → l'import de plans / annexes / couvertures PDF marche
+// HORS LIGNE et ne dépend plus de CDN tiers (diag 30/11 : « Impossible de charger PDF.js »
+// sur chantier sans réseau). Les CDN restent en secours.
+export const PDFJS_LOCAL_DIR = '/vendor/pdfjs-3.11.174';
 const PDFJS_CANDIDATES = [
+  { main: `${PDFJS_LOCAL_DIR}/pdf.min.js`, id: 'lib-pdfjs-local', worker: `${PDFJS_LOCAL_DIR}/pdf.worker.min.js` },
   { main: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js', id: 'lib-pdfjs-jsdelivr' },
   { main: 'https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.min.js', id: 'lib-pdfjs-unpkg' },
   { main: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.6.347/pdf.min.js', id: 'lib-pdfjs-cdnjs2' },
@@ -33,18 +39,24 @@ let _pdfjsReady = null;
 export async function ensurePdfJs() {
   if (_pdfjsReady) return _pdfjsReady;
   _pdfjsReady = (async () => {
+    let worker = '';
     for (const cdn of PDFJS_CANDIDATES) {
       try {
         await loadScript(cdn.main, cdn.id, 'pdfjsLib');
-        if (window.pdfjsLib) break;
+        if (window.pdfjsLib) { worker = cdn.worker || ''; break; }
       } catch (e) {
         console.warn(`PDF.js CDN failed (${cdn.id}):`, e.message);
         _loaded[cdn.id] = false;
+        document.getElementById(cdn.id)?.remove(); // sinon un nouvel essai croirait le script chargé
       }
     }
     if (!window.pdfjsLib) throw new Error('Impossible de charger PDF.js depuis tous les CDN');
-    window.pdfjsLib.GlobalWorkerOptions.workerSrc = '';
+    // '' = worker déduit de l'URL du script (comportement historique, pour les CDN).
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = worker;
   })();
+  // Un échec (ex. hors ligne) ne doit pas rester mémorisé : sinon l'import PDF restait cassé
+  // pour toute la session, même après le retour du réseau.
+  _pdfjsReady.catch(() => { _pdfjsReady = null; });
   return _pdfjsReady;
 }
 

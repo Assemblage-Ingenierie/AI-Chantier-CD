@@ -2,7 +2,9 @@ const CACHE = 'aichantier-v224';
 const PLAN_PDF_CACHE = 'plan-pdfs'; // PDF de plans servis en local (mode hors ligne + lecteur natif)
 
 // Ressources connues à pré-cacher au premier install
-const PRECACHE = ['/', '/manifest.json', '/icon-192.png', '/icon-512.png', '/favicon.svg'];
+// + PDF.js local (src/lib/pdfUtils.js) : import de plans / annexes PDF possible hors ligne.
+const PRECACHE = ['/', '/manifest.json', '/icon-192.png', '/icon-512.png', '/favicon.svg',
+  '/vendor/pdfjs-3.11.174/pdf.min.js', '/vendor/pdfjs-3.11.174/pdf.worker.min.js'];
 
 // APP-SHELL 100% HORS LIGNE : à l'installation, on précache non seulement les ressources
 // fixes ci-dessus mais AUSSI tout le code de l'app (bundles /assets/ hashés + la CSS +
