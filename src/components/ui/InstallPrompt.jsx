@@ -62,6 +62,17 @@ export default function InstallPrompt() {
     };
   }, []);
 
+  // Premier lancement : ne pas empiler l'invite d'installation PAR-DESSUS le formulaire de
+  // profil obligatoire (elle en masquait les champs — diag 30/11). Elle attend qu'il soit validé.
+  const [onboarding, setOnboarding] = useState(false);
+  useEffect(() => {
+    if (!show) return;
+    const check = () => setOnboarding(!!document.querySelector('[data-onboarding="profile"]'));
+    check();
+    const t = setInterval(check, 1000);
+    return () => clearInterval(t);
+  }, [show]);
+
   const dismiss = () => {
     localStorage.setItem(LS_KEY, String(Date.now()));
     setShow(false);
@@ -76,7 +87,7 @@ export default function InstallPrompt() {
     setShow(false);
   };
 
-  if (!show) return null;
+  if (!show || onboarding) return null;
 
   // Icône partage iOS
   const ShareIcon = () => (

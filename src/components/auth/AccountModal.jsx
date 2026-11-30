@@ -55,7 +55,7 @@ export default function AccountModal({ profile, session, onClose, onSaved, force
   const input = { width:'100%', border:`1px solid ${DA.border}`, borderRadius:8, padding:'10px 12px', fontSize:16, outline:'none', boxSizing:'border-box', background:'white' };
 
   return (
-    <div className="modal-overlay-dark">
+    <div className="modal-overlay-dark" data-onboarding={forceComplete ? 'profile' : undefined}>
       <div className="modal-sheet" style={{ padding:20, maxWidth:480 }}>
 
         <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:16 }}>
