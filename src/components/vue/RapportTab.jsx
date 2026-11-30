@@ -404,6 +404,9 @@ export default function RapportTab({ projet, onUpdate, exportRef = null, visiteI
 
   const isMobile = typeof window !== 'undefined' && window.innerWidth < 640;
   const showPanel = panelOpen || !!headerSlots;
+  // Zoom de l'aperçu (PC), mémorisé sur l'appareil.
+  const [reportZoom, setReportZoom] = useState(() => { try { const v = parseFloat(localStorage.getItem('chantierai_report_zoom')); return v >= 0.5 && v <= 2.5 ? v : 1; } catch { return 1; } });
+  const setZoom = (v) => { const z = Math.min(2.5, Math.max(0.5, v)); setReportZoom(z); try { localStorage.setItem('chantierai_report_zoom', String(z)); } catch { /* ignore */ } };
 
   // Enregistrement du PDF sur le Drive (en haut du panneau Paramètres).
   const driveBar = projet?.id ? <DriveSaveBar compact onSave={async (dest, onProgress) => {
@@ -437,6 +440,23 @@ export default function RapportTab({ projet, onUpdate, exportRef = null, visiteI
         )}
 
         <div style={{ flex:1, overflowY:'auto', padding:12, display:'flex', flexDirection:'column', gap:10 }}>
+
+          {/* ZOOM de l'aperçu (PC, demande Thomas 30/11 — Ctrl + molette sur l'aperçu marche aussi). */}
+          {!isMobile && (
+            <div style={{ display:'flex', alignItems:'center', gap:8, padding:'2px 2px 0' }}>
+              <span style={{ fontSize:11, fontWeight:700, color:DA.gray, textTransform:'uppercase', letterSpacing:0.5 }}>Zoom</span>
+              <button onClick={() => setZoom(Math.max(0.5, Math.round((reportZoom - 0.25) * 100) / 100))} title="Dézoomer"
+                style={{ width:24, height:24, borderRadius:6, border:`1px solid ${DA.border}`, background:'white', cursor:'pointer', fontWeight:800, color:DA.gray, lineHeight:1 }}>−</button>
+              <input type="range" min="0.5" max="2.5" step="0.05" value={reportZoom} onChange={e => setZoom(parseFloat(e.target.value))}
+                style={{ flex:1, accentColor:DA.red, cursor:'pointer' }}/>
+              <button onClick={() => setZoom(Math.min(2.5, Math.round((reportZoom + 0.25) * 100) / 100))} title="Zoomer"
+                style={{ width:24, height:24, borderRadius:6, border:`1px solid ${DA.border}`, background:'white', cursor:'pointer', fontWeight:800, color:DA.gray, lineHeight:1 }}>+</button>
+              <button onClick={() => setZoom(1)} title="Revenir à 100 %"
+                style={{ minWidth:44, padding:'3px 6px', borderRadius:6, border:'none', background: reportZoom === 1 ? DA.grayXL : DA.redL, color: reportZoom === 1 ? DA.gray : DA.red, fontSize:11, fontWeight:800, cursor:'pointer' }}>
+                {Math.round(reportZoom * 100)} %
+              </button>
+            </div>
+          )}
 
           {/* PDF sur le Drive — tout en haut du panneau (demande Thomas 24/11). */}
           {driveBar}
@@ -607,6 +627,8 @@ export default function RapportTab({ projet, onUpdate, exportRef = null, visiteI
       <RapportPreview
         ref={previewRef}
         headerSlots={exportRef ? null : headerSlots}
+        userZoom={exportRef ? 1 : reportZoom}
+        onUserZoom={exportRef || isMobile ? null : setZoom}
         projet={projet}
         localisations={localisations}
         photosParLigne={projet.photosParLigne ?? 2}
