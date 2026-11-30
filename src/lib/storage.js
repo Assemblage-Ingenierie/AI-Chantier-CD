@@ -4,15 +4,17 @@ import { clearSnapshots, getLatestSnapshot } from './backupVault.js';
 import { getQueuedUploadPath, removeQueuedUpload } from './photoUploadQueue.js';
 import { logEvent, logWarn } from './logger.js';
 import { getPlanHd, setPlanHd, getPlanPdf, setPlanPdf, delPlanPdf, setPlanThumbs } from './planThumbCache.js';
-import { getDeletedIds, addTombstone, liftTombstone, TOMBSTONE_KEYS } from './tombstones.js';
+import { getDeletedIds, addTombstone, liftTombstone, TOMBSTONE_KEYS, syncTombstones } from './tombstones.js';
 import { itemMetaToRow, itemMetaFromRow } from './obsDates.js';
-import { getBase, setBase, seedBase, pruneBase, flushBase, clearBase, itemRowSig, visitSig, syncDecision, mergeGroups, nextBase, ITEM_GROUPS, visitMeta, resolveTextClash } from './syncBase.js';
+import { getBase, setBase, seedBase, pruneBase, flushBase, clearBase, itemRowSig, visitSig, syncDecision, mergeGroups, nextBase, ITEM_GROUPS, visitMeta, resolveTextClash, itemTextModifiedHere } from './syncBase.js';
 import { merge3 } from './liveText.js';
 
 // Observations dont le texte a été FUSIONNÉ à la sauvegarde (conflit hors ligne) → le hook
 // useProjets recharge le projet pour afficher la fusion.
 const _textMergedListeners = new Set();
 export function onTextMerged(cb) { _textMergedListeners.add(cb); return () => _textMergedListeners.delete(cb); }
+const _rescuedItemIds = new Set(); // observations déjà mises de côté (une seule copie par session)
+const _ghostProjects = new Set();
 function notifyTextMerged(projectId) { _textMergedListeners.forEach(cb => { try { cb(projectId); } catch { /* */ } }); }
 import { addDeletedItem } from './recoveryBin.js';
 
@@ -1480,6 +1482,13 @@ async function saveRemote(ps, dirtyIds = null) {
   const now = new Date().toISOString();
   const { data: { user } } = await sb.auth.getUser();
   const uid = user?.id ?? null;
+  // Après une coupure : suppressions faites ailleurs relues AVANT de calculer l'envoi (cf. _tombsStale).
+  // Ici et non dans saveData : une sauvegarde lancée hors ligne reste bloquée sur getUser puis
+  // repart d'elle-même au retour du réseau.
+  if (_tombsStale && !_offline()) {
+    const r = await syncTombstones().catch(() => null);
+    if (r) _tombsStale = false;
+  }
   const errors = [];
   // Projets dont au moins une photo n'a pas pu être envoyée/reliée (réseau de chantier…) →
   // signalés à saveData pour rester « à synchroniser » (retour Thomas 10/11, Grasse : 10-20 %
@@ -1539,6 +1548,25 @@ async function saveRemote(ps, dirtyIds = null) {
     // contient encore. Ces ids ne visent que des éléments explicitement supprimés par un utilisateur.
     const _tombLocs = getDeletedIds('loc');
     const _tombItems = getDeletedIds('item');
+    // SUPPRIMÉE AILLEURS mais MODIFIÉE ICI (diag 30/11 : texte tapé hors ligne sur une observation
+    // qu'un collègue supprimait → perdu sans trace) : la suppression reste effective (rien n'est
+    // renvoyé), mais le texte de cet appareil est mis de côté dans la corbeille (restaurable), puis
+    // l'écran est rechargé (l'observation fantôme disparaît).
+    for (const v of (p.visites || [])) for (const l of (v.localisations || [])) {
+      for (const it of (l.items || [])) {
+        if (!it?.id || !_tombItems.has(it.id)) continue;
+        _ghostProjects.add(p.id); // encore affichée ici alors que supprimée → recharger l'écran
+        if (_rescuedItemIds.has(it.id) || !itemTextModifiedHere(it)) continue;
+        _rescuedItemIds.add(it.id);
+        logWarn('saveRemote.editedButDeleted', { projet: p.id, item: it.id });
+        addDeletedItem({
+          id: crypto.randomUUID(), titre: it.titre ?? '', suivi: it.suivi ?? 'rien', urgence: it.urgence ?? 'basse',
+          commentaire: it.commentaire ?? '', commentaireAlign: it.commentaireAlign ?? 'left',
+          statut: it.statut === 'brouillon' ? 'brouillon' : 'rapport', photos: [],
+        }, { projectId: p.id, projectNom: p.nom ?? '', visiteId: v.id, locId: l.id, locNom: l.nom ?? '' }).catch(() => {});
+      }
+    }
+    if (_ghostProjects.delete(p.id)) setTimeout(() => notifyTextMerged(p.id), 0);
     const allLocsFlat = (p.visites || []).flatMap(v =>
       (v.localisations || [])
         .filter(l => !(l?.id && _tombLocs.has(l.id)))
@@ -2048,6 +2076,39 @@ async function saveRemote(ps, dirtyIds = null) {
     // montre le texte fusionné — sinon une nouvelle frappe renverrait l'ancien texte local.
     if (textMergedProjects.size) setTimeout(() => textMergedProjects.forEach(notifyTextMerged), 0);
 
+    // Sauvegarde lancée HORS LIGNE puis débloquée par le retour du réseau (requêtes en attente) :
+    // les suppressions faites ailleurs entre-temps n'ont pas pu être relues au début → on les relit
+    // ICI, juste avant l'envoi, et une observation supprimée ailleurs n'est pas renvoyée (sinon elle
+    // RESSUSCITAIT sur tous les appareils — diag 30/11). Son texte modifié ici part en corbeille.
+    const droppedNow = new Set();
+    if (_tombsStale && !_offline() && itemsToSend.length) {
+      const r = await syncTombstones().catch(() => null);
+      if (r) {
+        _tombsStale = false;
+        const fresh = getDeletedIds('item');
+        const itemById = new Map(itemRecords.map(x => [x.itemId, x.item]));
+        for (const row of itemsToSend) {
+          if (!fresh.has(row.id)) continue;
+          droppedNow.add(row.id);
+          const it = itemById.get(row.id);
+          const l = locOfRow.get(row.localisation_id);
+          if (it && !_rescuedItemIds.has(row.id) && itemTextModifiedHere(it)) {
+            _rescuedItemIds.add(row.id);
+            logWarn('saveRemote.editedButDeleted', { projet: p.id, item: row.id });
+            addDeletedItem({
+              id: crypto.randomUUID(), titre: it.titre ?? '', suivi: it.suivi ?? 'rien', urgence: it.urgence ?? 'basse',
+              commentaire: it.commentaire ?? '', commentaireAlign: it.commentaireAlign ?? 'left',
+              statut: it.statut === 'brouillon' ? 'brouillon' : 'rapport', photos: [],
+            }, { projectId: p.id, projectNom: p.nom ?? '', visiteId: l?._visiteId ?? null, locId: row.localisation_id, locNom: l?.nom ?? '' }).catch(() => {});
+          }
+        }
+        if (droppedNow.size) {
+          for (let i = itemsToSend.length - 1; i >= 0; i--) if (droppedNow.has(itemsToSend[i].id)) { itemsToSend.splice(i, 1); sentItemSigs.splice(i, 1); }
+          setTimeout(() => notifyTextMerged(p.id), 0);
+        }
+      }
+    }
+
     // ── Parallèle : suppr items retirés (batch) + upsert items + prefetch photos
     const deleteRemovedItemsPromise = allRemovedItemIds.length > 0
       ? (async () => {
@@ -2124,6 +2185,7 @@ async function saveRemote(ps, dirtyIds = null) {
       const firstItemById = new Map();
       const dups = [];
       for (const row of allPhotoRows) {
+        if (droppedNow.has(row.item_id)) continue; // observation supprimée ailleurs (ci-dessus)
         if (firstItemById.has(row.id)) { dups.push({ id: row.id, a: firstItemById.get(row.id), b: row.item_id }); continue; }
         firstItemById.set(row.id, row.item_id);
         photoRowsToSend.push(row);
@@ -2532,12 +2594,25 @@ export async function savePlanHdNow(chantierId, planId, hdDataUrl) {
 // hors-ligne global informe déjà) au lieu de 'error' + toast rouge anxiogène.
 const _offline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
 
+// ANTI-RÉSURRECTION AU RETOUR DU RÉSEAU (diag 30/11) : un appareil resté hors ligne pendant qu'un
+// collègue supprimait une observation la RENVOYAIT au serveur (elle réapparaissait partout) quand
+// sa sauvegarde partait avant la mise à jour des suppressions (course entre « online », la
+// re-tentative 15 s et syncTombstones). Après un échec / une coupure, on récupère d'abord les
+// suppressions du serveur ; saveRemote les exclut ensuite (filtre _tombItems / _tombLocs).
+let _tombsStale = false;
+if (typeof window !== 'undefined') {
+  window.addEventListener('offline', () => { _tombsStale = true; });
+  window.addEventListener('online', () => { _tombsStale = true; }); // retour du réseau = on était coupé
+}
+
 export async function saveData(ps, onStatus, dirtyIds = null) {
   try {
     // Sauvegarder localement en premier (résilience hors-ligne)
     persistPlanBgsToIdb(ps);
     await stor.set(SK, JSON.stringify(toSlim(ps)));
+    if (_offline()) _tombsStale = true;
     const errors = await saveRemote(ps, dirtyIds);
+    if (errors.length) _tombsStale = true;
     // Photos pas encore envoyées / reliées : PAS une erreur (pas de bandeau rouge), mais la
     // sauvegarde n'est pas complète → false = le projet reste « à synchroniser » et sera repris
     // (re-tentative 15 s, fin de la file d'envoi des photos, retour réseau, redémarrage).
@@ -2548,6 +2623,7 @@ export async function saveData(ps, onStatus, dirtyIds = null) {
     return ok;
   } catch (e) {
     console.warn('Save error:', e);
+    _tombsStale = true;
     onStatus?.(_offline() ? 'offline' : 'error');
     return false;
   }

@@ -233,6 +233,14 @@ export function adoptRemoteItemText(localItem, remoteItem) {
   return out;
 }
 
+// Texte (titre / commentaire) modifié sur CET appareil depuis sa dernière synchro ? (base connue)
+export function itemTextModifiedHere(item) {
+  const base = item?.id ? getBase(`i:${item.id}`) : null;
+  if (!base) return false;
+  const B = base.split('.'), L = stateItemSig(item);
+  return L[0] !== B[0] || L[1] !== B[1];
+}
+
 // Après un (re)chargement : là où l'écran affiche EXACTEMENT la version du serveur, celle-ci devient
 // la base de l'appareil (même effet que la décision « same » d'une sauvegarde, mais tout de suite).
 // Sans ceci, un projet repris en bloc du serveur gardait une base périmée : un texte modifié ensuite
