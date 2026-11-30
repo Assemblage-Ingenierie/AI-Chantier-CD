@@ -29,19 +29,21 @@ const ANNEX_PAGE_MAXW = 1400; // ~170 dpi A4 : lisible pour du texte, compact à
 // useLayoutEffect → mesure synchrone avant le premier paint, évite le flash.
 function usePreviewScale(scrollRef) {
   const [scale, setScale] = useState(1);
+  const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
     const update = () => {
       if (!scrollRef.current) return;
       const cw = scrollRef.current.clientWidth;
       const next = Math.min(1, (cw - 32) / PW);
       setScale(prev => prev === next ? prev : next);
+      setWidth(prev => prev === cw ? prev : cw);
     };
     update();
     const ro = new ResizeObserver(update);
     if (scrollRef.current) ro.observe(scrollRef.current);
     return () => ro.disconnect();
   }, [scrollRef]);
-  return scale;
+  return [scale, width];
 }
 
 // Cache SESSION des images encodées pour le PDF (source × définition × qualité → data URL).
@@ -76,7 +78,7 @@ function pdfSrcKey(src) {
 // Hauteur commune des boutons de la barre de l'aperçu (retour Thomas 24/11 : « tous de la même taille »).
 const TB_H = 28;
 
-const RapportPreview = React.forwardRef(function RapportPreview({ projet, localisations, photosParLigne, pageBreaks, onTogglePageBreak, plansEnFin, plansNoBreak = false, includeTableauRecap = true, tableauRecap = [], includeConclusion = false, conclusion = '', conclusionAlign = 'left', planPagesPaysage = false, planPages = null, onSetPlanPages = null, annexes = [], annotScales = { text: 1, shape: 1, symbol: 1 }, photoAnnotScales = { text: 1, shape: 1, symbol: 1 }, onAnnotScaleChange, onUpdateItem, onTogglePanel, panelOpen, panelW = 0, cutMode = false, onCutModeChange, onExportPdf, onExportPhotos, onAskReview = null, footer = null, totalPhotos = 0, zipping = false, recapRows = [], onUpdateRecap, onDeleteRecap, onAddCustomRow, onSetRecap = null, onUpdateConclusion, onUpdateConclusionAlign, onEditPlan = null, onAnnotatePhoto = null, headerSlots = null }, ref) {
+const RapportPreview = React.forwardRef(function RapportPreview({ projet, localisations, photosParLigne, pageBreaks, onTogglePageBreak, plansEnFin, plansNoBreak = false, includeTableauRecap = true, tableauRecap = [], includeConclusion = false, conclusion = '', conclusionAlign = 'left', planPagesPaysage = false, planPages = null, onSetPlanPages = null, annexes = [], annotScales = { text: 1, shape: 1, symbol: 1 }, photoAnnotScales = { text: 1, shape: 1, symbol: 1 }, onAnnotScaleChange, onUpdateItem, onTogglePanel, panelOpen, panelW = 0, cutMode = false, onCutModeChange, onExportPdf, onExportPhotos, onAskReview = null, footer = null, totalPhotos = 0, zipping = false, recapRows = [], onUpdateRecap, onDeleteRecap, onAddCustomRow, onSetRecap = null, onUpdateConclusion, onUpdateConclusionAlign, onEditPlan = null, onAnnotatePhoto = null, headerSlots = null, userZoom = 1, onUserZoom = null }, ref) {
   const ppl  = photosParLigne ?? 2;
   // Échelles d'annotation par type (texte/forme/symbole) — diffusées telles quelles aux blocs.
   const annotScale = annotScales;
@@ -269,11 +271,12 @@ const RapportPreview = React.forwardRef(function RapportPreview({ projet, locali
       const h = {};
       for (const block of allBlocks) {
         const el = blockElsRef.current[block.id];
-        if (el && el.offsetHeight > 0) h[block.id] = el.offsetHeight;
+        if (el) h[block.id] = el.offsetHeight; // 0 compris (bloc vide) — voir hOf dans buildPages
       }
-      if (!Object.keys(h).length) return;
+      // Couche de mesure pas encore affichée (onglet caché…) → tout vaut 0 : on n'en tient pas compte.
+      if (!Object.values(h).some(v => v > 0)) return;
       setMeasuredH(prev => {
-        const changed = allBlocks.some(b => h[b.id] && h[b.id] !== prev[b.id]);
+        const changed = allBlocks.some(b => h[b.id] != null && h[b.id] !== prev[b.id]);
         return changed ? { ...prev, ...h } : prev;
       });
       const g = {};
@@ -317,7 +320,7 @@ const RapportPreview = React.forwardRef(function RapportPreview({ projet, locali
     let H = 0, P = 0, sensitive = false;
     for (const b of pageBlocks) {
       const h = measuredH[b.id];
-      if (!h) return null; // mesure pas encore prête
+      if (h == null) return null; // mesure pas encore prête (0 = bloc vide, mesuré)
       H += h;
       if (gridH[b.id]) {
         P += gridH[b.id];
@@ -338,7 +341,37 @@ const RapportPreview = React.forwardRef(function RapportPreview({ projet, locali
   const containerRef = useRef();
   const scrollRef    = useRef();
   const pageRefs     = useRef([]);
-  const scale = usePreviewScale(scrollRef);
+  const [fitScale, viewW] = usePreviewScale(scrollRef);
+  // Zoom choisi par l'utilisateur (PC : curseur en haut du panneau, ou Ctrl + molette sur l'aperçu —
+  // demande Thomas 30/11 : la molette du navigateur zoomait toute l'application).
+  const scale = fitScale * (userZoom || 1);
+  // Zoom : garder le MÊME endroit au centre de l'écran (sinon la feuille « saute »).
+  const prevScaleRef = useRef(scale);
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    const prev = prevScaleRef.current;
+    prevScaleRef.current = scale;
+    if (!el || !prev || prev === scale) return;
+    const r = scale / prev;
+    const cy = el.scrollTop + el.clientHeight / 2;
+    el.scrollTop = Math.max(0, cy * r - el.clientHeight / 2);
+    if (el.scrollWidth > el.clientWidth) el.scrollLeft = Math.max(0, (el.scrollWidth - el.clientWidth) / 2);
+  }, [scale]);
+  const onUserZoomRef = useRef(onUserZoom); onUserZoomRef.current = onUserZoom;
+  const userZoomRef = useRef(userZoom); userZoomRef.current = userZoom;
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return undefined;
+    const onWheel = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || !onUserZoomRef.current) return;
+      e.preventDefault(); // pas de zoom de toute la page
+      const z = userZoomRef.current || 1;
+      const next = Math.round(Math.min(2.5, Math.max(0.5, z * (e.deltaY < 0 ? 1.1 : 1 / 1.1))) * 100) / 100;
+      if (next !== z) onUserZoomRef.current(next);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
 
   const recapItems    = localisations.flatMap(l => (l.items || []).filter(i => !isBrouillon(i) && i.titre && i.suivi !== 'fait'));
   // Le tableau s'affiche dès qu'il y a des lignes à montrer : lignes calculées (recapRows,
@@ -871,7 +904,7 @@ const RapportPreview = React.forwardRef(function RapportPreview({ projet, locali
 
       {/* ── Zone défilante ── */}
       <div ref={scrollRef}
-        style={{ flex:1, overflowY:'auto', overflowX:'hidden', background:'#555', paddingBottom:20, position:'relative' }}
+        style={{ flex:1, overflowY:'auto', overflowX: (userZoom || 1) > 1 ? 'auto' : 'hidden', background:'#555', paddingBottom:20, position:'relative' }}
       >
 
         {/* ── Couche de mesure invisible ── */}
@@ -892,7 +925,10 @@ const RapportPreview = React.forwardRef(function RapportPreview({ projet, locali
           </div>
         </div>
         {/* Centré sur la largeur totale du viewport (pas seulement la zone preview) */}
-        <div style={{ width: PW, marginLeft:`calc(max(10px, 50vw - ${panelW}px - ${Math.round(PW * scale / 2)}px))`, marginRight:0, zoom: scale, display:'flex', flexDirection:'column', alignItems:'center' }}>
+        {/* Page CENTRÉE dans la zone d'aperçu quel que soit le zoom (retour Thomas 30/11 : « ça fait
+            bouger la feuille quand je zoome »). La marge d'un élément zoomé est elle-même multipliée
+            par le zoom → on la divise par `scale` ; au-delà de la largeur, 10 px + défilement. */}
+        <div style={{ width: PW, marginLeft: `${Math.max(10, ((viewW || 0) - PW * scale) / 2) / scale}px`, marginRight:0, zoom: scale, display:'flex', flexDirection:'column', alignItems:'center' }}>
 
         {/* ── PAGE DE GARDE (page 1) ── */}
         <div ref={el => { pageRefs.current[0] = el; }} style={{ marginTop:20 }}>
