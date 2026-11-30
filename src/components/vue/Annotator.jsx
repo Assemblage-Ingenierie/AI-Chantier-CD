@@ -758,7 +758,11 @@ const Annotator = forwardRef(function Annotator({ bgImage, hqImage = null, saved
     const drawScales = { text: sText, symbol: sSym, shape: scaleShape };
 
     const all = [...paths, ...(cur.length > 1 && (tool === 'pen' || tool === 'eraser') ? [{ type:'stroke', tool, points:cur, color, size }] : [])];
-    drawAnnotationPaths(ctx, relabel(all), drawScales, strokeScale);
+    // Repère photo SÉLECTIONNÉ : affiché en bleu et plus gros pour sauter aux yeux (affichage
+    // seulement : les données et l'export gardent sa couleur et sa taille).
+    const selVpIdx = selAnnot && paths[selAnnot.idx]?.type === 'viewpoint' ? selAnnot.idx : -1;
+    const shown = selVpIdx >= 0 ? all.map((p, k) => (k === selVpIdx ? { ...p, color: '#2563EB', size: (p.size ?? 3) + 3 } : p)) : all;
+    drawAnnotationPaths(ctx, relabel(shown), drawScales, strokeScale);
 
     if (pendingVP) {
       ctx.save();
@@ -2192,12 +2196,34 @@ const Annotator = forwardRef(function Annotator({ bgImage, hqImage = null, saved
 
   const validPhotos = (photos || []).filter(ph => ph.data);
 
+  // Repère (viewpoint) déjà posé sur ce plan pour la photo i de la bande : par identité (photoId),
+  // sinon par index (repères anciens). Vaut pour TOUS les repères, y compris ceux posés avant.
+  const vpIdxForPhoto = (ph, i) => {
+    const id = ph?._id ?? ph?.id ?? null;
+    if (id != null) { const k = paths.findIndex(p => p.type === 'viewpoint' && p.photoId === id); if (k >= 0) return k; }
+    return paths.findIndex(p => p.type === 'viewpoint' && p.photoIdx === i && (p.photoId == null || p.photoId === id));
+  };
+
   const selectPhoto = (ph, i) => {
-    // Si un marqueur viewpoint est SÉLECTIONNÉ, on LIE cette photo au marqueur existant
+    // Retour Thomas 30/11 : cliquer une photo qui a DÉJÀ son repère sur ce plan → ce repère est
+    // présélectionné (mis en évidence, prêt à être déplacé / tourné / supprimé). Un 2e clic sur la
+    // même photo → on repasse en mode « placer » (pour reposer le repère ailleurs).
+    const own = vpIdxForPhoto(ph, i);
+    if (own >= 0 && selAnnot?.idx !== own) {
+      setActivePh(null);
+      setTool('select');
+      setShowSyms(false);
+      setSelAnnot({ idx: own });
+      return;
+    }
+    // Si un marqueur viewpoint SANS photo valable est sélectionné, on LIE cette photo au marqueur
     // (définit/répare le lien marqueur↔photo, sans le redessiner). C'est le moyen de corriger
-    // un marqueur posé sans photo (photoIdx=null → pas de badge dans le rapport).
+    // un marqueur posé sans photo (photoIdx=null → pas de badge dans le rapport). Un repère qui a
+    // déjà sa photo n'est jamais relié à une autre par erreur.
     const selIdx = selAnnot?.idx;
-    if (selIdx != null && paths[selIdx]?.type === 'viewpoint') {
+    const selP = selIdx != null ? paths[selIdx] : null;
+    const selHasPhoto = selP && ((selP.photoId != null && validPhotos.some(x => (x._id ?? x.id) === selP.photoId)) || (selP.photoId == null && selP.photoIdx != null && validPhotos[selP.photoIdx]));
+    if (selP?.type === 'viewpoint' && !selHasPhoto) {
       setPaths(prev => prev.map((p, idx) => idx === selIdx
         ? { ...p, photoIdx: i, photoId: ph?._id ?? ph?.id ?? null }
         : p));
@@ -2205,6 +2231,7 @@ const Annotator = forwardRef(function Annotator({ bgImage, hqImage = null, saved
       return;
     }
     const isActive = activePh?.photoIdx === i;
+    if (selAnnot) setSelAnnot(null);
     setActivePh(isActive ? null : { photoIdx: i, src: ph.data });
     setTool('viewpoint');
     setShowSyms(false);
@@ -3379,7 +3406,11 @@ const Annotator = forwardRef(function Annotator({ bgImage, hqImage = null, saved
           </button>
           {validPhotos.map((ph, i) => {
             const isActive = activePh?.photoIdx === i;
-            const isLinkedToSel = selVp && selVp.photoIdx === i; // photo liée au marqueur sélectionné
+            // Repère de cette photo sur le plan (s'il existe) : son numéro est affiché sur la vignette.
+            const ownIdx = vpIdxForPhoto(ph, i);
+            const ownVp = ownIdx >= 0 ? paths[ownIdx] : null;
+            const ownLabel = ownVp ? `V${resolveGv(ownVp) ?? ownVp.vpNum ?? ''}` : null;
+            const isLinkedToSel = !!selVp && ownIdx >= 0 && selAnnot?.idx === ownIdx; // photo du repère sélectionné
             const sz = photoStripBig ? 104 : 56;
             return (
               <button key={i}
@@ -3388,8 +3419,13 @@ const Annotator = forwardRef(function Annotator({ bgImage, hqImage = null, saved
                 onPointerUp={endStripLP}
                 onPointerCancel={endStripLP}
                 title={ph.name || `Photo ${i + 1}`}
-                style={{ flexShrink:0,padding:0,background:'none',border:`3px solid ${isLinkedToSel ? '#22c55e' : isActive ? DA.red : 'transparent'}`,borderRadius:8,overflow:'hidden',cursor:'pointer',outline:'none',transition:'border-color 0.15s,width 0.15s,height 0.15s' }}>
+                style={{ position:'relative',flexShrink:0,padding:0,background:'none',border:`3px solid ${isLinkedToSel ? '#2563EB' : isActive ? DA.red : 'transparent'}`,borderRadius:8,overflow:'hidden',cursor:'pointer',outline:'none',transition:'border-color 0.15s,width 0.15s,height 0.15s' }}>
                 <ThumbImg src={ph.data} width={320} alt="" style={{ width:sz,height:sz,objectFit:'cover',display:'block' }}/>
+                {ownLabel && (
+                  <span style={{ position:'absolute', top:2, left:2, background: isLinkedToSel ? '#2563EB' : DA.red, color:'white', fontSize: photoStripBig ? 12 : 10, fontWeight:800, lineHeight:1, padding:'2px 4px', borderRadius:4, pointerEvents:'none', boxShadow:'0 1px 3px rgba(0,0,0,0.5)' }}>
+                    {ownLabel}
+                  </span>
+                )}
               </button>
             );
           })}
