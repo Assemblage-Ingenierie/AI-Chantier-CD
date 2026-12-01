@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { optimizeHeavyCovers } from '../lib/coverOptimize.js';
 import { markCoverPhotosSettled } from '../lib/coverCache.js';
-import { loadData, loadLocalData, saveData, saveLocalCache, loadProjectPhotos, migratePhotosToStorage, hydratePlans as hydratePlansRemote, hydrateChantierPhotos, coverLoadFailed, relinkStoragePhotos, hydratePlanLibrary as hydratePlanLibraryRemote, getPersistedRemoteIds, getPersistedDeletedIds, getPersistedDirtyIds, setPersistedDirtyIds, deleteRemoteProjet, deleteRemotePlan, restorePlanRows, fetchStoredPlanHd, removePersistedDeletedId, loadDeletedChantierIds, removeDeletedChantierTombstone, addPersistedDeletedId, fetchPlanData, replayPendingDeletes, restrictKnownToState, loadRemoteProject, fetchPlanPdfByBase } from '../lib/storage.js';
+import { loadData, loadLocalData, saveData, saveLocalCache, loadProjectPhotos, migratePhotosToStorage, hydratePlans as hydratePlansRemote, hydrateChantierPhotos, coverLoadFailed, relinkStoragePhotos, hydratePlanLibrary as hydratePlanLibraryRemote, getPersistedRemoteIds, getPersistedDeletedIds, getPersistedDirtyIds, setPersistedDirtyIds, deleteRemoteProjet, deleteRemotePlan, restorePlanRows, fetchStoredPlanHd, removePersistedDeletedId, loadDeletedChantierIds, removeDeletedChantierTombstone, addPersistedDeletedId, fetchPlanData, replayPendingDeletes, restrictKnownToState, loadRemoteProject, fetchPlanPdfByBase, onTextMerged } from '../lib/storage.js';
 import { repairPlanBgs } from '../lib/planRepair.js';
 import { relinkDeletedPlans, visitUsesPlan, detachPlanFromVisit } from '../lib/planRecovery.js';
 import { syncTombstones, flushTombstones, getDeletedIds, liftTombstone } from '../lib/tombstones.js';
@@ -17,7 +17,7 @@ import { localOrphansToKeep } from '../lib/photoMerge.js';
 import { getCachedPhotoData, getCachedPhotoIds, cachePhoto, fetchAsDataUrl } from '../lib/offlineCache.js';
 import { logEvent } from '../lib/logger.js';
 import { publishPendingCount } from '../lib/pendingSync.js';
-import { adoptRemoteItemText, adoptRemoteVisitMeta } from '../lib/syncBase.js';
+import { adoptRemoteItemText, adoptRemoteVisitMeta, alignBaseWithServer } from '../lib/syncBase.js';
 import { primeVisitTextBackup, scheduleVisitTextBackup } from '../lib/driveTextBackup.js';
 import { broadcastSaved, onRemoteSaved, getMyProjectId } from '../lib/presence.js';
 
@@ -424,6 +424,7 @@ export function useProjets(onSyncStatus) {
         }
 
         const { allMerged, keptLocal, keptLocalIds, unsynced } = mergeWithLocal(filteredRemote, projetsRef.current, dirtyIds.current, previousRemoteIds, deletedIdsRef.current, getDeletedIds('item'), getDeletedIds('loc'));
+        alignBaseWithServer(filteredRemote, allMerged); // base = version serveur affichée (cf. syncBase)
         // Édition à plusieurs : seul ce qui est dans l'état fusionné compte comme « connu » (cf. storage.js).
         restrictKnownToState(allMerged);
         // Mark locally-newer and unsynced projects dirty so saves are targeted.
@@ -577,6 +578,7 @@ export function useProjets(onSyncStatus) {
       if (!remotePs.length) return;
       const filteredRemote = remotePs.filter(p => !deletedIdsRef.current.has(p.id));
       const { allMerged, keptLocalIds } = mergeWithLocal(filteredRemote, projetsRef.current, dirtyIds.current, previousRemoteIds, deletedIdsRef.current, getDeletedIds('item'), getDeletedIds('loc'));
+      alignBaseWithServer(filteredRemote, allMerged);
       // If local-only plans/locs were found, mark dirty and trigger a save
       if (keptLocalIds.size > 0) {
         keptLocalIds.forEach(id => dirtyIds.current.add(id));
@@ -1550,6 +1552,7 @@ export function useProjets(onSyncStatus) {
     const { allMerged } = mergeWithLocal([remote], [local], dirtyIds.current, null, deletedIdsRef.current, getDeletedIds('item'), getDeletedIds('loc'));
     const merged = allMerged.find(p => p.id === projectId);
     if (!merged) return 'skip';
+    alignBaseWithServer([remote], [merged]);
     setProjets(ps => ps.map(p => (p.id === projectId ? merged : p)));
     restrictKnownToState([merged]);
     return 'ok';
@@ -1572,6 +1575,12 @@ export function useProjets(onSyncStatus) {
       staleRemoteRef.current.add(id);
       if (getMyProjectId() === id) scheduleRemoteRefresh(id);
     }
+  }), [scheduleRemoteRefresh]);
+  // Conflit de texte FUSIONNÉ à la sauvegarde (storage.js > resolveTextClash) : recharger le projet
+  // pour afficher le texte fusionné (sinon l'écran garde la version locale d'avant la fusion).
+  useEffect(() => onTextMerged((id) => {
+    staleRemoteRef.current.add(id);
+    if (getMyProjectId() === id) scheduleRemoteRefresh(id, 300);
   }), [scheduleRemoteRefresh]);
   useEffect(() => () => { remoteTimersRef.current.forEach(t => clearTimeout(t)); remoteTimersRef.current.clear(); }, []);
   // À l'ouverture d'un projet modifié ailleurs pendant qu'il était fermé ici.
