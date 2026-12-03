@@ -15,6 +15,8 @@ import { saveReportToDrive, reportFileName } from '../../lib/driveReport.js';
 import { affaireCode } from '../../lib/reviewRequest.js';
 import { getAffaireNum } from '../../lib/driveUpload.js';
 import { zoneLabel } from '../../lib/zoneGroups.js';
+import { platformOf } from '../../lib/deviceCamera.js';
+import { prepareGalleryFiles, shareToGallery, downloadToGallery } from '../../lib/photosToGallery.js';
 
 function ConclusionEditor({ value, align, onChange, onAlignChange }) {
   const taRef = useRef();
@@ -317,8 +319,7 @@ export default function RapportTab({ projet, onUpdate, exportRef = null, visiteI
 
   const [zipping, setZipping] = useState(false);
 
-  const handleExportPhotos = async () => {
-    const allPhotos = localisations.flatMap(loc =>
+  const collectPhotos = () => localisations.flatMap(loc =>
       (loc.items || []).filter(item => !isBrouillon(item)).flatMap(item =>
         (item.photos || []).filter(ph => ph.data).map((ph, idx) => ({
           data: ph.data,
@@ -328,6 +329,36 @@ export default function RapportTab({ projet, onUpdate, exportRef = null, visiteI
         }))
       )
     );
+
+  // ── « Photos (N) » sur TÉLÉPHONE : choix galerie / ZIP (demande Thomas 03/12). PC : ZIP direct.
+  // null = fermé ; { step: 'choose' | 'preparing' | 'ready' | 'done', n, total, files, msg }
+  const [gallerySheet, setGallerySheet] = useState(null);
+  const handlePhotosClick = () => {
+    const { isIOS, isAndroid } = platformOf();
+    if (isIOS || isAndroid) setGallerySheet({ step: 'choose' });
+    else handleExportPhotos();
+  };
+  const startGallery = async () => {
+    const { isIOS } = platformOf();
+    const photos = collectPhotos();
+    setGallerySheet({ step: 'preparing', n: 0, total: photos.length });
+    const files = await prepareGalleryFiles(photos, projet.nom, (n, total) => setGallerySheet(s => (s ? { ...s, n, total } : s)));
+    logEvent('export.galleryPhotos', { photos: photos.length, ok: files.length, ios: isIOS });
+    if (!files.length) { setGallerySheet({ step: 'done', msg: 'Aucune photo n\'a pu être récupérée (réseau ?). Réessayez.' }); return; }
+    if (isIOS) { setGallerySheet({ step: 'ready', files }); return; } // la feuille de partage exige un nouvel appui
+    await downloadToGallery(files);
+    setGallerySheet({ step: 'done', msg: `${files.length} photo${files.length > 1 ? 's' : ''} enregistrée${files.length > 1 ? 's' : ''} dans le téléphone (Galerie › Téléchargements).` });
+  };
+  const shareReady = async () => {
+    const files = gallerySheet?.files || [];
+    const r = await shareToGallery(files);
+    if (r === 'ok') setGallerySheet({ step: 'done', msg: 'Si vous avez choisi « Enregistrer les images », les photos sont dans l\'app Photos.' });
+    else if (r === 'cancel') setGallerySheet(s => s);
+    else { await downloadToGallery(files); setGallerySheet({ step: 'done', msg: `${files.length} photo(s) téléchargée(s).` }); }
+  };
+
+  const handleExportPhotos = async () => {
+    const allPhotos = collectPhotos();
     if (allPhotos.length === 0) { alert('Aucune photo disponible.'); return; }
 
     // Avertissement de volume (audit point 2) : chaque photo distante est re-téléchargée depuis
@@ -653,7 +684,7 @@ export default function RapportTab({ projet, onUpdate, exportRef = null, visiteI
         cutMode={cutMode}
         onCutModeChange={setCutMode}
         onExportPdf={handleExport}
-        onExportPhotos={handleExportPhotos}
+        onExportPhotos={handlePhotosClick}
         onAskReview={projet?.id && isPc ? () => setReviewOpen(true) : null /* PC uniquement (demande Thomas 24/11) */}
         totalPhotos={totalPhotos}
         zipping={zipping}
@@ -671,6 +702,42 @@ export default function RapportTab({ projet, onUpdate, exportRef = null, visiteI
           setEditingPhoto({ locId, itemId: item.id, photo, bg: photo.data, paths: photo.annotations || [] });
         }}
       />
+
+      {/* ── Photos de la visite → galerie du téléphone ou ZIP (téléphone uniquement) ── */}
+      {gallerySheet && (
+        <div onClick={() => gallerySheet.step !== 'preparing' && setGallerySheet(null)}
+          style={{ position:'fixed', inset:0, zIndex:400, background:'rgba(0,0,0,0.45)', display:'flex', alignItems:'flex-end', justifyContent:'center' }}>
+          <div onClick={e => e.stopPropagation()}
+            style={{ width:'100%', maxWidth:480, background:'white', borderRadius:'16px 16px 0 0', padding:'18px 16px calc(16px + env(safe-area-inset-bottom, 0px))', boxSizing:'border-box', display:'flex', flexDirection:'column', gap:10 }}>
+            <p style={{ margin:'0 0 4px', fontWeight:800, fontSize:15, color:DA.black }}>Photos de la visite ({totalPhotos})</p>
+            {gallerySheet.step === 'choose' && (<>
+              <button onClick={startGallery} style={{ padding:14, borderRadius:12, border:'none', background:DA.black, color:'white', fontSize:14, fontWeight:700, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', gap:8 }}>
+                <Ic n="img" s={16}/> Dans la galerie du téléphone
+              </button>
+              <button onClick={() => { setGallerySheet(null); handleExportPhotos(); }} style={{ padding:14, borderRadius:12, border:`1px solid ${DA.border}`, background:'white', color:DA.black, fontSize:14, fontWeight:700, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', gap:8 }}>
+                <Ic n="dl" s={16}/> Fichier ZIP
+              </button>
+            </>)}
+            {gallerySheet.step === 'preparing' && (
+              <p style={{ margin:0, fontSize:13, color:DA.gray, display:'flex', alignItems:'center', gap:8 }}>
+                <Ic n="spn" s={14}/> Préparation des photos… {gallerySheet.n || 0}/{gallerySheet.total || 0}
+              </p>
+            )}
+            {gallerySheet.step === 'ready' && (
+              <button onClick={shareReady} style={{ padding:14, borderRadius:12, border:'none', background:DA.red, color:'white', fontSize:14, fontWeight:800, cursor:'pointer' }}>
+                Enregistrer {gallerySheet.files.length} photo{gallerySheet.files.length > 1 ? 's' : ''}
+              </button>
+            )}
+            {gallerySheet.step === 'done' && (<>
+              <p style={{ margin:0, fontSize:13, color:DA.gray }}>{gallerySheet.msg}</p>
+              <button onClick={() => setGallerySheet(null)} style={{ padding:12, borderRadius:12, border:`1px solid ${DA.border}`, background:'white', fontSize:14, fontWeight:700, cursor:'pointer' }}>OK</button>
+            </>)}
+            {(gallerySheet.step === 'choose' || gallerySheet.step === 'ready') && (
+              <button onClick={() => setGallerySheet(null)} style={{ padding:10, border:'none', background:'none', color:DA.grayL, fontSize:13, cursor:'pointer' }}>Annuler</button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* ── Costar : avis honnête + note sur le rapport complet (PC uniquement) ── */}
       {reviewOpen && (
