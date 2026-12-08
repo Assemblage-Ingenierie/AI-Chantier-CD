@@ -5,7 +5,7 @@
 // (nouvelle révision Drive, les précédentes restent consultables) au lieu d'en créer un second.
 
 import crypto from 'crypto';
-import { resolveProjetFolder, newFolderName, numFromName, rememberFolder } from './_driveMatch.js';
+import { resolveProjetFolder, numFromName } from './_driveMatch.js';
 
 const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'text/plain']);
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
@@ -178,14 +178,23 @@ async function findProjetFolder(token, driveId, projetNom, projetNum) {
     console.log(`drive-upload: dossier affaire « ${found.name} » (${found.how})`);
     return { id: found.id, driveId: found.driveId };
   }
-  const num = (projetNum || '').trim() || numFromName(projetNom);
-  const name = newFolderName(projetNom || 'Projet inconnu', num);
-  const id = await findOrCreateFolder(token, name, driveId, driveId);
-  rememberFolder(driveId, { id, name });
-  console.log(`drive-upload: aucun dossier trouvé → créé « ${name} » dans Affaires`);
-  return { id, driveId };
+  // PLUS JAMAIS DE DOSSIER D'AFFAIRE CRÉÉ (retour Thomas 08/12 : « 504_PAVILLONS-SOUS-BOIS » à côté
+  // du vrai « 2021_504_PAVILLONS_SOUS_TOIT »). Introuvable → erreur 404 : la photo reste dans la file
+  // du téléphone (réessayée plus tard) et reste de toute façon sauvegardée sur le serveur de l'app.
+  console.log(`drive-upload: dossier d'affaire introuvable (« ${projetNom} », n° ${projetNum || numFromName(projetNom) || '—'}) → rien n'est créé`);
+  const err = new Error('Dossier de l\'affaire introuvable sur le Drive (vérifiez le numéro d\'affaire du projet)');
+  err.status = 404;
+  throw err;
 }
 
+
+// Dossier qui RANGE les visites (« 02_VISITES »…) parmi les sous-dossiers d'une affaire. Logique pure
+// (testée : src/lib/driveMatch.test.js). Jamais un dossier D'UNE visite (« 2026_10_22_Visite DET n°5_TCM »).
+export function pickVisiteParent(folders) {
+  const isOneVisit = (n) => /^\d{4}_\d{2}_\d{2}(_|$)/.test(n) || /^visite_/i.test(n);
+  const ok = (folders || []).filter(f => /visit/i.test(f.name) && !isOneVisit(f.name));
+  return ok.find(f => /^\d/.test(f.name)) || ok[0] || null;
+}
 
 // Find the VISITES parent folder (e.g. 02_VISITES) in the project folder.
 // Lists all subfolders and filters client-side to avoid Drive search indexing issues.
@@ -205,12 +214,11 @@ async function findVisiteParent(token, projetFolderId, driveId) {
   const data = await res.json();
   const folders = data.files || [];
   console.log('findVisiteParent - sous-dossiers projet:', folders.map(f => f.name).join(', '));
-  // Prefer a folder starting with a digit and containing "visit" (e.g. 02_VISITES)
-  const numbered = folders.find(f => /^\d/i.test(f.name) && /visit/i.test(f.name));
-  if (numbered) { console.log('findVisiteParent - dossier visites trouvé:', numbered.name); return numbered.id; }
-  // Fallback: any folder containing "visit" that isn't a Visite_ subfolder
-  const anyVisit = folders.find(f => /visit/i.test(f.name) && !/^visite_/i.test(f.name));
-  if (anyVisit) { console.log('findVisiteParent - fallback visites:', anyVisit.name); return anyVisit.id; }
+  // Un dossier DE visite (« 2026_10_22_Visite DET n°5_TCM », créé par l'app) n'est JAMAIS le dossier
+  // des visites : sinon la visite suivante était rangée DEDANS (retour Thomas 08/12, visite DET n°6
+  // « disparue », en fait dans le dossier de la n°5).
+  const parent = pickVisiteParent(folders);
+  if (parent) { console.log('findVisiteParent - dossier visites trouvé:', parent.name); return parent.id; }
   console.log('findVisiteParent - aucun dossier visites trouvé, upload à la racine projet');
   return projetFolderId;
 }
@@ -282,6 +290,6 @@ export default async function handler(req, res) {
     return res.status(200).json({ ok: true, fileId });
   } catch (e) {
     console.error('drive-upload error:', e);
-    return res.status(500).json({ error: e.message });
+    return res.status(e.status || 500).json({ error: e.message });
   }
 }

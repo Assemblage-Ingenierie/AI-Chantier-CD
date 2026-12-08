@@ -12,7 +12,8 @@
 //   4. même numéro seul (un seul dossier possible), Affaires puis archives — le numéro est la
 //      donnée saisie par l'utilisateur : on ne crée pas un doublon s'il existe (cas « Pavillon
 //      sous toit » renommé, retour Bach) ;
-//   5. sinon (upload seulement) : création dans Affaires, au format « AAAA_NUM_TITRE ».
+//   5. sinon : RIEN n'est créé (retour Thomas 08/12 : plus jamais de dossier d'affaire créé par l'app).
+// Avec le numéro, un vrai dossier « AAAA_NUM_TITRE » passe toujours avant un dossier sans année.
 
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
 const DRIVE_API = 'https://www.googleapis.com/drive/v3';
@@ -96,10 +97,20 @@ export function titleScore(projetNom, folderTitle) {
 const SIMILAR = 0.5; // « titre presque pareil » avec le bon numéro
 const STRONG = 0.75; // titre très ressemblant quand le numéro a une faute
 
+// DOUBLONS ÉCARTÉS (retour Thomas 08/12) : un dossier SANS année (« 504_PAVILLONS-SOUS-BOIS », créé
+// par une ancienne version de l'app) qui porte le même numéro qu'un vrai dossier d'affaire
+// « AAAA_NUM_TITRE » (« 2021_504_PAVILLONS_SOUS_TOIT ») n'est jamais retenu : le vrai gagne, même si
+// le doublon ressemble davantage au nom du projet.
+export function withoutShadows(folders) {
+  const list = folders || [];
+  const real = new Set(list.map(f => parseFolderName(f.name)).filter(p => p.year && p.num).map(p => p.num));
+  return list.filter(f => { const p = parseFolderName(f.name); return p.year || !p.num || !real.has(p.num); });
+}
+
 // Étapes 1-2 (ou 3) sur UNE liste de dossiers. → { folder, how } | null
 export function matchStrict(folders, { num, nom }) {
   const n = normNum(num);
-  const rows = (folders || []).map(f => { const p = parseFolderName(f.name); return { f, p, s: titleScore(nom, p.title || f.name) }; });
+  const rows = withoutShadows(folders).map(f => { const p = parseFolderName(f.name); return { f, p, s: titleScore(nom, p.title || f.name) }; });
   const byNum = n ? rows.filter(r => r.p.num === n) : [];
   const hasTitle = titleTokens(nom).length > 0;
   const best = (list) => list.slice().sort((a, b) => (b.s ?? 0) - (a.s ?? 0) || String(b.p.year || '').localeCompare(String(a.p.year || '')))[0];
@@ -124,7 +135,7 @@ export function matchStrict(folders, { num, nom }) {
 export function matchNumOnly(folders, { num }) {
   const n = normNum(num);
   if (!n) return null;
-  const byNum = (folders || []).filter(f => parseFolderName(f.name).num === n);
+  const byNum = withoutShadows(folders).filter(f => parseFolderName(f.name).num === n);
   return byNum.length === 1 ? { folder: byNum[0], how: 'numero seul' } : null;
 }
 

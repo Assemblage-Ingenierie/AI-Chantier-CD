@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { pickVisiteParent } from '../../api/drive-upload.js';
 import { normNum, numFromName, parseFolderName, titleTokens, titleScore, editDistance, matchStrict, matchNumOnly, newFolderName } from '../../api/_driveMatch.js';
 
 // Vrais noms de dossiers des Drives « AI_3_AFFAIRES » et « AI_3_AFFAIRES ARCHIVE ».
@@ -59,6 +60,19 @@ describe('Dossier Drive d\'une affaire — anciens codes, fautes, archives', () 
     expect(matchStrict(AFFAIRES, { num: 'A739', nom: 'Pavillon sous toit' })).toBe(null);
     expect(matchNumOnly(AFFAIRES, { num: 'A739' })?.folder.id).toBe('a739');
   });
+  it('retour Thomas 08/12 : le vrai dossier gagne contre un dossier créé par l\'app (sans année)', () => {
+    const drive = [
+      { id: 'vrai', name: '2021_504_PAVILLONS_SOUS_TOIT' },
+      { id: 'app', name: '504_PAVILLONS-SOUS-BOIS' },
+      { id: 'cl', name: '2021_503_SDC_86RDCLERY' },
+      { id: 'cl-app', name: '503_SDC_86RDCLERY' },
+    ];
+    expect(matchStrict(drive, { num: '504', nom: 'Pavillons sous bois' })?.folder.id).toBe('vrai');
+    expect(matchNumOnly(drive, { num: '504' })?.folder.id).toBe('vrai');
+    expect(matchStrict(drive, { num: '503', nom: 'SDC 86 rue de Cléry' })?.folder.id).toBe('cl');
+    // sans numéro, le titre seul ne doit jamais pointer vers le dossier de l'app quand le vrai existe
+    expect(matchStrict(drive, { num: '', nom: 'Pavillons sous bois' })?.folder.id).not.toBe('app');
+  });
   it('deux dossiers au même titre (Péguy) : le numéro départage ; sans numéro on ne devine pas', () => {
     expect(matchStrict(ARCHIVES, { num: 'A572', nom: 'Péguy Saint-Maur' })?.folder.id).toBe('x572');
     expect(matchStrict(ARCHIVES, { num: '', nom: 'Péguy' })).toBe(null);
@@ -67,5 +81,14 @@ describe('Dossier Drive d\'une affaire — anciens codes, fautes, archives', () 
     expect(newFolderName('65 rue Voltaire', 'a743', 2026)).toBe('2026_A743_65_RUE_VOLTAIRE');
     expect(newFolderName('A743 Voltaire', 'A743', 2026)).toBe('2026_A743_VOLTAIRE');
     expect(newFolderName('Pavillon', '', 2026)).toBe('PAVILLON');
+  });
+});
+
+describe('Dossier des visites d\'une affaire', () => {
+  it('retour Thomas 08/12 : jamais rangée DANS le dossier d\'une autre visite', () => {
+    const subs = [{ id: 'v5', name: '2026_10_22_Visite DET n°5_TCM' }, { id: 'p', name: '05_PLANS' }];
+    expect(pickVisiteParent(subs)).toBe(null); // → racine de l'affaire
+    expect(pickVisiteParent([...subs, { id: 'vis', name: '02_VISITES' }])?.id).toBe('vis');
+    expect(pickVisiteParent([{ id: 'x', name: 'Visites chantier' }])?.id).toBe('x');
   });
 });
