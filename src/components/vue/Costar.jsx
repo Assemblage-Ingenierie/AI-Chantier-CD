@@ -1166,6 +1166,7 @@ export default function Costar({ projet, fixed = false, onOpenObs = null }) {
                         <div key={i} style={{ display: 'flex', alignItems: 'baseline', gap: 8, fontSize: 12.5, lineHeight: 1.45, color: done ? DA.grayL : DA.black }}>
                           <span style={{ flexShrink: 0, minWidth: 26, textAlign: 'center', fontWeight: 900, fontSize: 12, color: done ? '#15803D' : '#B91C1C', background: done ? '#DCFCE7' : '#FEE2E2', borderRadius: 6, padding: '0 4px', textDecoration: done ? 'line-through' : 'none' }}>−{x.points}</span>
                           <span>
+                            {x.type === 'incoherence' && <span style={{ marginRight: 6, fontSize: 10, fontWeight: 800, color: '#7C3AED', background: '#EDE9FE', borderRadius: 5, padding: '1px 5px', textTransform: 'uppercase', letterSpacing: 0.3, whiteSpace: 'nowrap' }}>Incohérence</span>}
                             <span style={done ? { textDecoration: 'line-through', textDecorationColor: '#9CA3AF' } : undefined}><ObsText text={x.raison} obsIdx={obsIdx} onOpen={onOpenObs}/></span>
                             {done && <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 800, color: '#15803D', whiteSpace: 'nowrap' }}>✓ corrigé</span>}
                             {x.citation && <span style={{ display: 'block', fontSize: 11.5, fontStyle: 'italic', color: DA.grayL, textDecoration: done ? 'line-through' : 'none' }}>« {x.citation} »</span>}

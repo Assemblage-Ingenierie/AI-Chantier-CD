@@ -142,7 +142,7 @@ describe('Costar — économie de tokens', () => {
     expect(COSTAR_SYSTEM).toMatch(/deux lectures possibles/);
   });
   it('consigne compacte mais complète (barème, interdits, preuve, format JSON)', () => {
-    expect(COSTAR_SYSTEM.length).toBeLessThan(6500); // v1 : 7 547 caractères
+    expect(COSTAR_SYSTEM.length).toBeLessThan(7200); // v1 : 7 547 car. ; 6 490 avant les incohérences (10/12)
     for (const k of ['-2', '"type"', 'EST une préconisation', 'INTERDIT', 'MOT POUR MOT', '"points_perdus"', '"reecriture"', '"blague"']) expect(COSTAR_SYSTEM).toContain(k);
   });
 });
@@ -244,5 +244,42 @@ describe('Costar — remarque barrée et note estimée sans relance (retour Thom
     expect(estimateAfterFixes(review, done)).toBe(7);
     expect(estimateAfterFixes({ ...review, plafond: { value: 6 } }, done)).toBeNull();
     expect(estimateAfterFixes(review, () => false)).toBeNull();
+  });
+});
+
+describe('Costar — incohérences du texte (retour Thomas 10/12)', () => {
+  const src = "[Obs 1] Plancher haut cave\n  Fissure stabilisée, aucune intervention à prévoir.\n[Obs 2] Plancher haut cave\n  Fissure évolutive, étaiement à prévoir rapidement.\nCONCLUSION : Aucun désordre structurel constaté sur le bâtiment.";
+  const inc = (a, b, raison = 'Obs 1 / Obs 2 : même fissure stabilisée puis évolutive') => ({ raison, citation_a: a, citation_b: b });
+
+  it('chaque incohérence prouvée par 2 citations exactes retire 1 point et s\'affiche comme telle', () => {
+    const r = parseCostarReply(JSON.stringify({ points_perdus: [], incoherences: [
+      inc('Fissure stabilisée, aucune intervention à prévoir', 'Fissure évolutive, étaiement à prévoir rapidement'),
+      inc('Aucun désordre structurel constaté', 'étaiement à prévoir rapidement', 'Conclusion / Obs 2 : aucun désordre mais étaiement'),
+    ] }), src);
+    expect(r.note).toBe(8);
+    expect(r.pertes.map(x => x.type)).toEqual(['incoherence', 'incoherence']);
+    expect(r.pertes[0].citation).toContain('…');
+  });
+
+  it('une citation inventée (ou les deux identiques) → incohérence annulée', () => {
+    const r = parseCostarReply(JSON.stringify({ points_perdus: [], incoherences: [
+      inc('Fissure stabilisée, aucune intervention', 'risque d\'effondrement imminent'),
+      inc('Fissure évolutive', 'Fissure évolutive'),
+    ] }), src);
+    expect(r.note).toBe(10);
+    expect(r.pertes).toEqual([]);
+  });
+
+  it('plafond : 3 points au plus pour les incohérences', () => {
+    const many = Array.from({ length: 5 }, (_, i) => inc('Fissure stabilisée', 'Fissure évolutive', `Obs ${i}`));
+    const r = parseCostarReply(JSON.stringify({ points_perdus: [], incoherences: many }), src);
+    expect(r.note).toBe(7);
+    expect(r.pertes).toHaveLength(3);
+  });
+
+  it('la consigne demande les incohérences avec deux citations exactes', () => {
+    expect(COSTAR_SYSTEM).toMatch(/INCOHÉRENCES/);
+    expect(COSTAR_SYSTEM).toMatch(/citation_a/);
+    expect(COSTAR_SYSTEM).toMatch(/citation_b/);
   });
 });
