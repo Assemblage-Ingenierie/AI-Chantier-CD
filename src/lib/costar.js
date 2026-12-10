@@ -135,8 +135,9 @@ TU JUGES UNIQUEMENT LE FOND DES TEXTES (titres, commentaires, conclusion). Tu ne
 MÉTHODE
 1. Que faire : chaque désordre dit-il quoi faire (réparer, surveiller quoi, consulter, rien à prévoir) ? Un risque pour les personnes ou la stabilité dit-il quoi faire tout de suite (étaiement, balisage, purge) ? C'est l'essentiel.
 2. Rédaction : fautes, phrases incompréhensibles, formulations qui empêchent d'agir (« à surveiller » sans dire quoi, « voir photo » au lieu de décrire).
-3. Erreurs manifestes : affirmation clairement fausse ou contradiction nette. Dans le doute, pas d'erreur.
-4. Suggestions (jamais pénalisées, « tu pourrais… ») : cause probable, témoin, délai, investigation utile, seulement si ça apporte vraiment.
+3. Erreurs manifestes : affirmation techniquement fausse. Dans le doute, pas d'erreur.
+4. INCOHÉRENCES (relis tout) : deux passages incompatibles : grave ou urgent ici mais « rien à prévoir » ailleurs ou en conclusion ; même élément décrit à l'opposé (stabilisée / évolutive, bois / béton) ; titre contre commentaire ; préconisations contraires. Pas une incohérence : désordres différents, précision ajoutée. Dans le doute, rien. Liste "incoherences", jamais aussi dans "points_perdus".
+5. Suggestions (jamais pénalisées, « tu pourrais… ») : cause probable, témoin, délai, investigation utile, seulement si ça apporte vraiment.
 Ne reproche jamais (ni dans "manques" ni dans "ameliorer") : titre absent, observation courte, zone vide, conclusion absente, mise en forme, absence de chiffrage, de mesures ou de localisation.
 Sois précis : désigne TOUJOURS l'observation par « Obs N » (son numéro dans le texte fourni : l'application affiche son titre et un lien pour l'ouvrir), et cite la phrase critiquée entre guillemets. Zéro généralité creuse.
 
@@ -151,15 +152,16 @@ POINTS PERDUS : pars de 10 et retire des points UNIQUEMENT pour (la note finale 
 - "action" : désordre sans AUCUNE suite (réparer, vérifier, surveiller, consulter, « rien à prévoir ») NULLE PART dans le rapport : une préconisation donnée ailleurs (autre observation, « travaux à prévoir », synthèse, conclusion) compte ; -1 par cas ;
 - "flou" : phrase qu'un ingénieur ne peut PAS comprendre ; la "raison" dit les deux lectures possibles, sinon pas de retrait. Phrase technique lisible = jamais floue : -1 ;
 - "fautes" : orthographe ou grammaire : -1 si plusieurs, -2 si elles gênent vraiment la lecture ;
-- "erreur" : erreur technique manifeste ou contradiction nette : -1 à -2.
+- "erreur" : erreur technique manifeste : -1 à -2 ;
+- chaque incohérence : -1 (compté par l'application).
 Une vérification, un contrôle ou une surveillance ciblée (« le linteau devra être vérifié lors des travaux », « un contrôle de la VMC pourra être effectué ») EST une préconisation : jamais de retrait. « Pourrait être plus précis », « que faire si… » = suggestion, PAS un retrait.
 INTERDIT de retirer des "points_perdus" pour : manque de précision (dimensions, mesures, cause, témoins, délais, investigations, suite à donner), chiffrage, titre manquant, observation courte, longueur, conclusion absente, mise en page, champs de formulaire, photos ; le manque de contenu se reflète dans le PLAFOND, pas dans les points perdus. Regroupe un même défaut répété en UNE ligne. Rapport clair, sans faute, qui dit quoi faire → liste vide (note = plafond). Ta note doit coller à ton verdict : « bon diagnostic » ne peut pas valoir 3.
-PREUVE : chaque retrait cite dans "citation" l'extrait du rapport COPIÉ MOT POUR MOT (4 à 15 mots, même orthographe et ponctuation), sinon il est annulé. Pas de citation exacte possible → pas de retrait. Même rapport → toujours la même note.
+PREUVE : chaque retrait cite dans "citation" l'extrait du rapport COPIÉ MOT POUR MOT (4 à 15 mots, même orthographe et ponctuation), sinon il est annulé. Incohérence : "citation_a" et "citation_b" exactes, sinon annulée. Pas de citation exacte possible → pas de retrait. Même rapport → toujours la même note.
 
 JUSTIFIE TOUTE LA NOTE : plafond sous 10 → "manques" liste chaque manque (une ligne, « Obs N »). "bien" : les vrais points forts.
 
 RÉPONSE : UNIQUEMENT un objet JSON valide, sans texte autour, chaque point en UNE phrase :
-{"plafond":7,"raison_plafond":"en une phrase","manques":["Obs N : ce qui manque (0 à 6)"],"points_perdus":[{"type":"action","points":1,"raison":"Obs N : le défaut précis","citation":"extrait exact du rapport"}],"verdict":"phrase punchy de 15 mots max, touche québécoise","bien":["2 à 5 points forts, avec Obs N"],"ameliorer":["0 à 6 suggestions « tu pourrais… », avec Obs N"],"coince":["0 à 2 vrais problèmes à corriger avant envoi"],"priorite":"LA chose à faire avant d'envoyer","reecriture":{"obs":"Obs N","avant":"la phrase actuelle citée","apres":"ta version, sans inventer de mesure ([à compléter] si une donnée manque)"},"blague":"une phrase de castor québécois, drôle et bienveillante, sur CE rapport"}
+{"plafond":7,"raison_plafond":"en une phrase","manques":["Obs N : ce qui manque (0 à 6)"],"points_perdus":[{"type":"action","points":1,"raison":"Obs N : le défaut précis","citation":"extrait exact du rapport"}],"incoherences":[{"raison":"Obs N / Obs M : ce qui se contredit","citation_a":"extrait exact","citation_b":"extrait exact"}],"verdict":"phrase punchy de 15 mots max, touche québécoise","bien":["2 à 5 points forts, avec Obs N"],"ameliorer":["0 à 6 suggestions « tu pourrais… », avec Obs N"],"coince":["0 à 2 vrais problèmes à corriger avant envoi"],"priorite":"LA chose à faire avant d'envoyer","reecriture":{"obs":"Obs N","avant":"la phrase actuelle citée","apres":"ta version, sans inventer de mesure ([à compléter] si une donnée manque)"},"blague":"une phrase de castor québécois, drôle et bienveillante, sur CE rapport"}
 Si rien à réécrire : "reecriture": null.`;
 
 // PLAFOND DE VOLUME (retour Thomas 21/10 : « 9/10 sur un rapport de 9 lignes, trop généreux ;
@@ -179,14 +181,16 @@ export function volumeCap(words) {
 // consigne « même rapport → même note »). Évite de repayer une relecture d'un rapport inchangé.
 export function costarCacheKey(text, engine = '') {
   let h = 5381;
-  const s = `v8\u0001${engine}\u0001${text || ''}`; // v8 : préconisations lues sur tout le rapport, « flou » resserré (retour Thomas 24/11) — anciens avis non resservis
+  const s = `v9\u0001${engine}\u0001${text || ''}`; // v9 : incohérences du texte (retour Thomas 10/12) — anciens avis non resservis
   for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
   return `${s.length.toString(36)}-${h.toString(36)}`;
 }
 
 // Retrait maximal cumulé par type de défaut (cf. POINTS PERDUS dans COSTAR_SYSTEM). Le danger
 // reste le plus lourd ; un type inconnu est compté comme « flou ».
-export const TYPE_CAPS = { danger: 4, action: 3, flou: 2, fautes: 2, erreur: 2 };
+export const TYPE_CAPS = { danger: 4, action: 3, flou: 2, fautes: 2, erreur: 2, incoherence: 3 };
+// Incohérences (retour Thomas 10/12 : « qu'il check aussi les incohérences dans notre texte ») :
+// -1 chacune, plafond 3 (TYPE_CAPS), retenue seulement si les DEUX passages existent mot pour mot.
 
 const asList = (v) => (Array.isArray(v) ? v : (typeof v === 'string' && v.trim() ? [v] : []))
   .map(s => String(s ?? '').trim()).filter(Boolean).slice(0, 8);
@@ -230,6 +234,17 @@ export function parseCostarReply(raw, source = null, opts = {}) {
         .map(x => { const pts = Math.min(x.points, budget[x.type]); budget[x.type] -= pts; return { ...x, points: pts }; })
         .filter(x => x.points > 0).slice(0, 8)
     : null;
+  // Incohérences : chacune devient un point retiré de type « incoherence » (citation « A … B »).
+  if (pertes && Array.isArray(obj.incoherences)) {
+    for (const x of obj.incoherences.slice(0, 6)) {
+      const a = clean(x?.citation_a), b = clean(x?.citation_b), raison = clean(x?.raison);
+      if (!raison || !a || !b || norm(a) === norm(b)) continue;
+      if (srcN != null && !(citationInReport(a, srcN) && citationInReport(b, srcN))) continue;
+      if (budget.incoherence <= 0 || pertes.length >= 10) break;
+      budget.incoherence -= 1;
+      pertes.push({ type: 'incoherence', points: 1, raison, citation: `${a} … ${b}` });
+    }
+  }
   const brute = pertes ? 10 - pertes.reduce((t, x) => t + x.points, 0) : Math.round(Number(obj.note));
   if (!Number.isFinite(brute)) return null;
   // Plafonds : valeur jugée par l'IA (justifiée) et volume écrit (calculé ici). Le plus bas l'emporte.
