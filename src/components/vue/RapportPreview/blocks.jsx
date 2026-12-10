@@ -1,6 +1,7 @@
 // Aperçu du rapport — blocs de contenu : observation (texte + photos), plans, icônes.
 // Extrait tel quel de RapportPreview.jsx (découpage du 02/11/2026, aucun changement de logique).
 import React, { useMemo, useState, useEffect, useRef } from 'react';
+import { photoShownSrc, hasComposite } from '../../../lib/photoSrc.js';
 import { createPortal } from 'react-dom';
 import { DA, URGENCE, SUIVI } from '../../../lib/constants.js';
 import { renderMarkup } from '../../../lib/markup.jsx';
@@ -308,7 +309,7 @@ export function PhotoCropEditor({ photo, initialX = 50, initialY = 50, initialZ 
           style={{ position:'relative', width:'100%', height:containerH, flexShrink:0,
             borderRadius:8, cursor: fit ? 'default' : 'grab', touchAction:'none', background:'#000', overflow:'hidden' }}
           onPointerDown={handlePointerDown}>
-          <img src={photo.annotated || photo.data} alt=""
+          <img src={photoShownSrc(photo)} alt=""
             style={{ position:'absolute', inset:0, width:'100%', height:'100%',
               objectFit:'fill', display:'block', pointerEvents:'none' }}
             onLoad={e => { if (!naturalSize) setNaturalSize({ w: e.target.naturalWidth, h: e.target.naturalHeight }); }}/>
@@ -331,7 +332,7 @@ export function PhotoCropEditor({ photo, initialX = 50, initialY = 50, initialZ 
           )}
           {/* Annotations overlay on full photo — uniquement en repli si pas d'image cuite
               (photo.annotated). Sinon les annotations sont déjà dans l'image affichée. */}
-          {photo.annotations?.length > 0 && !photo.annotated && effectiveAnnotW && (
+          {photo.annotations?.length > 0 && !hasComposite(photo) && effectiveAnnotW && (
             <canvas ref={fullAnnotCvRef} style={{
               position:'absolute', inset:0, width:'100%', height:'100%', pointerEvents:'none', opacity:0.75,
             }}/>
@@ -446,8 +447,8 @@ export function ItemBlock({ item, ppl, onEdit, visitDate = null, locId = null, v
     // rapport KO alors que l'app était OK). On aligne donc le rapport sur l'app : composite cuit
     // d'abord, et overlay re-dessiné UNIQUEMENT si aucun composite n'existe (annoté sur un autre
     // appareil sans upload du composite) → les annotations ne sont jamais perdues.
-    const useAnnotOverlay = hasAnnotations && !!ph.data && !ph.annotated;
-    const imgSrc = ph.annotated || ph.data;
+    const useAnnotOverlay = hasAnnotations && !!ph.data && !hasComposite(ph);
+    const imgSrc = photoShownSrc(ph); // composite seulement s'il y a des annotations (photoSrc.js)
     // « Image entière » (outil Cadrer) : toute la photo dans le même cadre, bandes blanches si
     // besoin. (Repli recadré si l'annotation n'existe qu'en calque re-dessiné, calé sur « cover ».)
     const fitWhole = !!ph.cropFit && !useAnnotOverlay;
@@ -477,7 +478,7 @@ export function ItemBlock({ item, ppl, onEdit, visitDate = null, locId = null, v
             s'applique en CSS de façon identique. Repli sur re-rendu uniquement si
             aucune image cuite n'existe. */}
         <ReportPhotoImg
-          sources={[imgSrc, ph.annotated, ph.data]}
+          sources={[imgSrc, hasComposite(ph) ? ph.annotated : null, ph.data].filter(Boolean)}
           overlaySrc={useAnnotOverlay ? imgSrc : null}
           overlay={useAnnotOverlay
             ? <PhotoAnnotCanvas photo={ph} cropX={cx} cropY={cy} cropZoom={cz} containerAR={arNum} photoScale={photoAnnotScales}/>

@@ -5,6 +5,7 @@ import { renderMarkup } from '../../lib/markup.jsx';
 import { drawAnnotationPaths } from './Annotator.jsx';
 import { resolveCommentHtml } from '../../lib/storage.js';
 import ThumbImg, { useThumb } from '../ui/ThumbImg.jsx';
+import { photoShownSrc } from '../../lib/photoSrc.js';
 import ObsDatesControl from '../ui/ObsDatesControl.jsx';
 import ObsDatesChip from '../ui/ObsDatesChip.jsx';
 import { obsDatesInfo } from '../../lib/obsDates.js';
@@ -123,7 +124,7 @@ function AnnotatedThumb({ photo, imgStyle, onOpen, startLP, endLP, lpRef }) {
 
   // fullSrc = photo d'origine (aperçu plein écran à l'appui long) ; src = VIGNETTE allégée
   // affichée dans la grille (~6-10× plus légère, repli automatique sur l'original).
-  const fullSrc = photo.annotated || photo.data;
+  const fullSrc = photoShownSrc(photo);
   const live = hasAnnot && !!dims;           // photo brute + annotations en direct
   const thumb = useThumb(live ? photo.data : fullSrc, 640);
   const src = thumb.src;
@@ -406,13 +407,13 @@ export default function SortList({ items, locId = null, compactEmpty = false, vi
     {lightbox && (
       <div onClick={() => setLightbox(null)}
         style={{ position:'fixed',inset:0,background:'rgba(0,0,0,0.96)',zIndex:9999,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',gap:12 }}>
-        <img src={lightbox.photos[lightbox.idx].annotated || lightbox.photos[lightbox.idx].data} alt=""
+        <img src={photoShownSrc(lightbox.photos[lightbox.idx])} alt=""
           style={{ maxWidth:'100%',maxHeight:'72vh',objectFit:'contain',borderRadius:6 }}/>
         {lightbox.photos.length > 1 && (
           <div style={{ display:'flex',gap:6,flexWrap:'wrap',justifyContent:'center',padding:'0 16px' }}
             onClick={e => e.stopPropagation()}>
             {lightbox.photos.map((ph, pi) => (
-              <ThumbImg key={pi} src={ph.annotated || ph.data} width={320} alt=""
+              <ThumbImg key={pi} src={photoShownSrc(ph)} width={320} alt=""
                 onClick={() => setLightbox(v => ({ ...v, idx: pi }))}
                 style={{ width:44,height:44,objectFit:'cover',borderRadius:5,cursor:'pointer',border:`2px solid ${lightbox.idx===pi?'white':'transparent'}`,opacity:lightbox.idx===pi?1:0.5,transition:'all 0.1s' }}/>
             ))}

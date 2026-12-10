@@ -29,6 +29,7 @@ import { uploadCommentImage, signCommentPaths, resolveCommentHtml } from '../../
 import { mergePrefix } from '../../lib/zoneMerge.js';
 import { photoKey } from '../../lib/photoMerge.js';
 import ThumbImg from '../ui/ThumbImg.jsx';
+import { photoShownSrc } from '../../lib/photoSrc.js';
 import { todayIso, durationFr } from '../../lib/obsDates.js';
 import { broadcastDraft, broadcastDraftEnd, subscribeDrafts, colorFor, firstName, sendLive, onLive, getMyName } from '../../lib/presence.js';
 import { createLiveSession, stripSrc, restoreSrc, srcMapOf, mapOffset, htmlToTextOffset, textToHtmlIndex } from '../../lib/liveText.js';
@@ -1313,18 +1314,18 @@ export default function ItemModal({ item, zones = [], zoneId = null, planBg, pla
       if (isAndroid) {
         // Android : noms UNIQUES (lib/deviceCamera.js) → plus de « Télécharger à nouveau ? ».
         for (const ph of photos) {
-          try { const blob = await fetch(ph.annotated || ph.data).then(r => r.blob()); autoCopyToPhone(blob, projetNom); } catch { /* photo suivante */ }
+          try { const blob = await fetch(photoShownSrc(ph)).then(r => r.blob()); autoCopyToPhone(blob, projetNom); } catch { /* photo suivante */ }
         }
       } else if (isIOS && canShare) {
         const files = await Promise.all(photos.map(async (ph, i) => {
-          const src = ph.annotated || ph.data;
+          const src = photoShownSrc(ph);
           const blob = await fetch(src).then(r => r.blob());
           return new File([blob], ph.name || `photo_${i + 1}.jpg`, { type: blob.type || 'image/jpeg' });
         }));
         if (navigator.canShare({ files })) { await navigator.share({ files }); }
         else { for (const f of files) { try { if (navigator.canShare({ files: [f] })) await navigator.share({ files: [f] }); } catch { /* annulé */ } } }
       } else {
-        photos.forEach((ph, i) => autoSaveToDevice({ data: ph.annotated || ph.data, name: ph.name || `photo_${i + 1}.jpg` }));
+        photos.forEach((ph, i) => autoSaveToDevice({ data: photoShownSrc(ph), name: ph.name || `photo_${i + 1}.jpg` }));
       }
     } catch { /* annulé par l'utilisateur ou non supporté */ }
     finally { setSavingPhone(false); }
@@ -2113,7 +2114,7 @@ export default function ItemModal({ item, zones = [], zoneId = null, planBg, pla
                 {form.photos.map((ph, i) => (
                   <div key={i} style={{ position:'relative',aspectRatio:'1',borderRadius:8,overflow:'hidden' }}>
                     <ThumbImg
-                      src={ph.annotated || ph.data} width={640} alt="" loading="lazy" decoding="async"
+                      src={photoShownSrc(ph)} width={640} alt="" loading="lazy" decoding="async"
                       title="Cliquer pour annoter — appui long pour agrandir"
                       style={{ width:'100%',height:'100%',objectFit:'cover',WebkitTouchCallout:'none',userSelect:'none',cursor:'pointer' }}
                       onContextMenu={e => e.preventDefault()}
@@ -2306,7 +2307,7 @@ export default function ItemModal({ item, zones = [], zoneId = null, planBg, pla
             onClick={() => setZoomPhotoIdx(null)}
             onContextMenu={e => e.preventDefault()}>
             <img
-              src={ph.annotated || ph.data}
+              src={photoShownSrc(ph)}
               alt=""
               style={{ maxWidth:'100%', maxHeight:'100%', objectFit:'contain', WebkitTouchCallout:'none', userSelect:'none' }}
               draggable={false}
@@ -2318,7 +2319,7 @@ export default function ItemModal({ item, zones = [], zoneId = null, planBg, pla
                 onClick={async e => {
                   e.stopPropagation();
                   try {
-                    const src = ph.annotated || ph.data;
+                    const src = photoShownSrc(ph);
                     if (!src) return;
                     const blob = await fetch(src).then(r => r.blob());
                     const file = new File([blob], ph.name || 'photo.jpg', { type: blob.type || 'image/jpeg' });
