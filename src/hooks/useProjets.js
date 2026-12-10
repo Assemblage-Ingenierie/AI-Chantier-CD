@@ -17,6 +17,7 @@ import { localOrphansToKeep } from '../lib/photoMerge.js';
 import { getCachedPhotoData, getCachedPhotoIds, cachePhoto, fetchAsDataUrl } from '../lib/offlineCache.js';
 import { logEvent } from '../lib/logger.js';
 import { publishPendingCount } from '../lib/pendingSync.js';
+import { photoShownSrc } from '../lib/photoSrc.js';
 import { adoptRemoteItemText, adoptRemoteVisitMeta, alignBaseWithServer } from '../lib/syncBase.js';
 import { primeVisitTextBackup, scheduleVisitTextBackup } from '../lib/driveTextBackup.js';
 import { broadcastSaved, onRemoteSaved, getMyProjectId } from '../lib/presence.js';
@@ -1116,7 +1117,7 @@ export function useProjets(onSyncStatus) {
     const toPreheat = [];
     for (const photos of Object.values(photosMap)) {
       for (const ph of photos) {
-        const src = ph.annotated || ph.data;
+        const src = photoShownSrc(ph);
         if (src) toPreheat.push(src);
         if (toPreheat.length >= PREHEAT_MAX) break;
       }

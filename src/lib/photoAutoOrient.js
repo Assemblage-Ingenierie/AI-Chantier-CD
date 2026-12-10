@@ -10,6 +10,7 @@
 // photo (ensuite le format affiché devient son format explicite, ce qui ne change rien à l'écran).
 
 import { photoKey } from './photoMerge.js';
+import { photoShownSrc } from './photoSrc.js';
 
 export const orientKey = (ph) => photoKey(ph) || ph?.name || null;
 
@@ -26,7 +27,7 @@ export function photosToMeasure(locs, known) {
   for (const l of locs || []) for (const it of itemsOfLoc(l)) for (const ph of it.photos || []) {
     if (!ph || ph.orient) continue;
     const k = orientKey(ph);
-    const src = ph.annotated || ph.data;
+    const src = photoShownSrc(ph);
     if (!k || !src || seen.has(k) || (known && (known instanceof Set ? known.has(k) : k in known))) continue;
     seen.add(k);
     out.push({ key: k, src });

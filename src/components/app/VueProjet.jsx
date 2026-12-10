@@ -29,6 +29,7 @@ import { visitPlanLibrary } from '../../lib/planRecovery.js';
 import { countNewTrash, markTrashSeen, TRASH_EVENT } from '../../lib/trashBadge.js';
 import { setPresenceLocation, subscribePresence, groupPresence, colorFor, subscribeDrafts, firstName } from '../../lib/presence.js';
 import ThumbImg from '../ui/ThumbImg.jsx';
+import { photoShownSrc } from '../../lib/photoSrc.js';
 import { buildVisitProjet } from '../../lib/visitProjet.js';
 import { convertConclusion, needsConclusionConversion } from '../../lib/conclusionToObs.js';
 import { applyObsDates, zoneDatesInfo } from '../../lib/obsDates.js';
@@ -863,7 +864,7 @@ export default function VueProjet({ projet, visiteId, onBack, onUpdate, onDelete
               const realIdx = (item.photos || []).indexOf(p);
               const isActive = realIdx === photoIdx;
               return (
-                <ThumbImg key={vi} src={p.annotated || p.data} width={320} alt="" loading="lazy" decoding="async"
+                <ThumbImg key={vi} src={photoShownSrc(p)} width={320} alt="" loading="lazy" decoding="async"
                   onClick={() => !isActive && switchToPhoto(realIdx)}
                   style={{ width:52, height:52, objectFit:'cover', borderRadius:6, cursor: isActive ? 'default' : 'pointer', border:`2px solid ${isActive ? 'white' : 'transparent'}`, opacity: isActive ? 1 : 0.55, transition:'all 0.1s' }}
                 />

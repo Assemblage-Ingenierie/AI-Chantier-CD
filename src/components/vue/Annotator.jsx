@@ -3,6 +3,7 @@ import { useEditLock } from '../../lib/editLock.js';
 import { DA } from '../../lib/constants.js';
 import { Ic } from '../ui/Icons.jsx';
 import ThumbImg from '../ui/ThumbImg.jsx';
+import { photoShownSrc } from '../../lib/photoSrc.js';
 import { getVpNum, relabelViewpoints } from '../../lib/vpNumbering.js';
 import { reportCrop, reportVisibleRect } from '../../lib/photoFrame.js';
 import { CUSTOM_SYMS_KEY, SYMBOLS, SYMBOL_CATEGORIES, arrowAtPoint, drawAnnotationPaths, drawPenteSolPath, drawPorteePath, drawVP, getAllSymbols, getCustomSymbolDefs, loadCustomSymbols, planAnnotScales, scalePaths, snapToBoxEdge } from './Annotator/draw.js';
@@ -110,6 +111,9 @@ const Annotator = forwardRef(function Annotator({ bgImage, hqImage = null, saved
   const [cur,        setCur]        = useState([]);
   const [drawing,    setDrawing]    = useState(false);
   const [bgOk,       setBgOk]       = useState(false);
+  // bgImage pour laquelle bgRef est RÉELLEMENT chargé (incident 10/12 : capture de la photo
+  // précédente pendant le chargement de la suivante → mauvaise image annotée enregistrée).
+  const bgOwnerRef = useRef(null);
   const [showSyms,   setShowSyms]   = useState(false);
   const [inlineEditIdx, setInlineEditIdx] = useState(null); // null=nouveau, number=édition existant
   const [inlineEditPos, setInlineEditPos] = useState(null); // { left, top } CSS relatif au container canvas
@@ -252,6 +256,12 @@ const Annotator = forwardRef(function Annotator({ bgImage, hqImage = null, saved
       // Flush du texte inline en cours → la navigation (plan/photo précédent/suivant) sauvegarde
       // ce qui est en train d'être tapé, sans devoir sortir du champ d'abord (demande Thomas).
       const fp = applyInlineEdit(paths);
+      // Photo suivante/précédente pas encore chargée : le canvas montre ENCORE l'image d'avant →
+      // aucune capture (sinon cette autre image devenait « l'image annotée » de cette photo).
+      if (bgOwnerRef.current !== bgImage) return null;
+      // Rien dessiné ni déplacé, et rien à effacer : aucune image annotée à fabriquer (une simple
+      // consultation ne doit rien enregistrer).
+      if (!fp.length && !(savedPaths || []).length && !frameMoveRef.current) return null;
       const cv = cvRef.current;
       if (!cv || !bgRef.current) return { paths: fp, annotated: null };
       const EW = Math.min(cv.width, 1400);
@@ -273,7 +283,7 @@ const Annotator = forwardRef(function Annotator({ bgImage, hqImage = null, saved
       const sc = hqScaleRef.current;
       return { paths: scalePaths(fp, 1/sc, 1/sc), annotated: ec.toDataURL('image/webp', 0.85), annotW: cv.width, annotH: cv.height, annotSizeScale: baseScale * scaleSymbol, ...(frameMoveRef.current ? { reportCrop: frameMoveRef.current } : {}) };
     },
-  }), [paths, scaleText, scaleSymbol, scaleShape, exportSizeMultiplier, vpNumByPath, vpBase, inlineEditVal, inlineEditIdx, inlineEditPos]);
+  }), [paths, scaleText, scaleSymbol, scaleShape, exportSizeMultiplier, vpNumByPath, vpBase, inlineEditVal, inlineEditIdx, inlineEditPos, bgImage, savedPaths]);
 
   // Navigation préc/suiv entre photos — via ref pour rester à jour dans le handler clavier.
   const navRef = useRef({});
@@ -736,7 +746,7 @@ const Annotator = forwardRef(function Annotator({ bgImage, hqImage = null, saved
     vpHoldRef.current = setTimeout(() => {
       vpHoldRef.current = null;
       const ph = (photos || [])[vp.photoIdx];
-      const src = ph?.annotated || ph?.data || null;
+      const src = photoShownSrc(ph);
       const label = `V${resolveGv(vp) ?? vp.vpNum ?? ''}`;
       if (src) setVpPreview({ src, label });
       else setVpPreview({ src: null, label });
@@ -1211,6 +1221,7 @@ const Annotator = forwardRef(function Annotator({ bgImage, hqImage = null, saved
         cv.width = Math.round(nw * f);
         cv.height = Math.round(nh * f);
         bgRef.current = img;
+        bgOwnerRef.current = bgImage;
         if (f !== 1) {
           hqScaleRef.current = f;                    // getAnnotation redivise → paths stockés en espace naturel
           scaleHistory(f, f);                        // (opération système : pas un pas d'historique)
@@ -2309,7 +2320,7 @@ const Annotator = forwardRef(function Annotator({ bgImage, hqImage = null, saved
     const pendPoly = pendingPolyShape(); // polyligne/zone non terminée → enregistrée telle quelle
     if (pendPoly) fp = [...fp, pendPoly];
     const cv = cvRef.current;
-    if (!cv || !bgRef.current) { onSave(fp, null, null); onClose(); return; }
+    if (!cv || !bgRef.current || bgOwnerRef.current !== bgImage) { onSave(fp, null, null); onClose(); return; }
     // Exporter à max 1400px — scale calée sur le display réel pour cohérence visuelle
     const EW = Math.min(cv.width, 1400);
     const EH = Math.round(cv.height * EW / cv.width);

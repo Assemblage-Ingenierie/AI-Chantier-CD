@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { DA } from '../../lib/constants.js';
+import { photoShownSrc, hasComposite } from '../../lib/photoSrc.js';
 import { Ic } from '../ui/Icons.jsx';
 import { renderMarkup, stripMarkup } from '../../lib/markup.jsx';
 import { loadProjectPhotos } from '../../lib/storage.js';
@@ -39,12 +40,12 @@ const hasZonePlan = (l) => !!(l.planId || l.planBg || (l.extraPlans || []).some(
 // Vignette photo : composite annoté d'abord (comme le rapport), sinon photo brute + calque
 // d'annotations redessiné si l'annotation n'a pas de composite.
 function PhotoThumb({ ph, scales, onZoom }) {
-  const overlay = !!(ph.annotations?.length && ph.data && !ph.annotated);
-  const src = ph.annotated || ph.data;
+  const overlay = !!(ph.annotations?.length && ph.data && !hasComposite(ph));
+  const src = photoShownSrc(ph);
   return (
     <button type="button" onClick={() => onZoom(overlay ? { ph } : { src })} title="Voir en grand"
       style={{ position:'relative',aspectRatio:'4 / 3',padding:0,border:`1px solid ${DA.border}`,borderRadius:6,overflow:'hidden',background:DA.grayXL,cursor:'zoom-in' }}>
-      <ReportPhotoImg sources={[src, ph.annotated, ph.data]} overlaySrc={overlay ? src : null}
+      <ReportPhotoImg sources={[src, hasComposite(ph) ? ph.annotated : null, ph.data].filter(Boolean)} overlaySrc={overlay ? src : null}
         overlay={overlay ? <PhotoAnnotCanvas photo={ph} containerAR={4 / 3} photoScale={scales}/> : null}
         style={{ position:'absolute',inset:0,width:'100%',height:'100%',objectFit:'cover',display:'block',pointerEvents:'none' }}/>
     </button>
