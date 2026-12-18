@@ -199,6 +199,19 @@ describe('Vestiaire de Costar — missions et cosmétiques', () => {
     expect(got([[8, 2, day, 'a'], [8, 2, day, 'b']])).toContain('ninja');
   });
 
+  it('montée des marches (18/12) : 3 relectures d\'affilée avec une note qui monte → escalier du spectacle', () => {
+    let st = emptyState();
+    const run = (notes) => notes.map(n => { const r = applyReview(st, { note: n, observations: 4, projectId: 'p1' }, day); st = r.state; return r.completed.map(m => m.id); });
+    run([5, 6, 6, 7]); // 6 → 6 : pas une montée, la série repart
+    expect(unlockedIds(st.stats)).not.toContain('escalier');
+    const got = run([8]); // 6 → 7 → 8 : trois marches
+    expect(got[0]).toContain('escalier');
+    expect(st.equipped.decor).toBe('escalier');
+    expect(normalizeState(JSON.parse(JSON.stringify(st))).stats.bestRise).toBe(3);
+    st = emptyState(); run([7, 5, 6]); // une baisse remet le compteur à zéro
+    expect(unlockedIds(st.stats)).not.toContain('escalier');
+  });
+
   it('état corrompu → progression vierge, sans plantage', () => {
     expect(normalizeState('n\'importe quoi')).toEqual(emptyState());
     expect(normalizeState({ equipped: { front: 'lampe', extra: 'pansement' } }).equipped).toEqual({ extra: 'lampe', face: 'pansement' }); // anciennes catégories

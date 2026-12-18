@@ -24,6 +24,7 @@ export const CATEGORIES = [
   { slot: 'aura',  label: 'Ambiance' },
   { slot: 'voyage', label: 'Voyage' },
   { slot: 'cadre', label: 'Portrait' },
+  { slot: 'decor', label: 'Décor' },
 ];
 export const SLOTS = CATEGORIES.map(c => c.slot);
 
@@ -75,6 +76,8 @@ export const COSMETICS = {
   bale:      { name: 'Glace & canard (Bâle)', slot: 'voyage', icon: '🦆' },
   // Mégalo assumé (demande Thomas) : le portrait de Thomas dans un cadre en cœur.
   fan:       { name: 'Portrait de Thomas',  slot: 'cadre', icon: '💘' },
+  // Escalier hélicoïdal du spectacle (demande Thomas 18/12) : Costar debout sur une marche.
+  escalier:  { name: 'Escalier du spectacle', slot: 'decor', icon: '🎭' },
 };
 
 // progress(stats) → [actuel, objectif]. Mission accomplie quand actuel >= objectif.
@@ -128,6 +131,8 @@ export const MISSIONS = [
   // est connecté à l'app (présence en direct). Tout le monde le fait sans s'en rendre compte.
   // withFan / fissure / bonEtat = anciennes conditions, gardées pour ne rien retirer à personne.
   { id: 'fan',       title: 'Fan-club officiel',      desc: 'Faire relire un rapport pendant que Thomas est connecté à l\'app. Tu l\'as sûrement déjà fait sans t\'en rendre compte… lui, il a tout vu. Il a codé l\'appli, il a codé cette mission, il a choisi sa propre photo : aucun conflit d\'intérêts.', reward: 'fan', progress: s => [(s.fanOnline || s.bonEtat || s.fissure || s.withFan) ? 1 : 0, 1] },
+  // Escalier du spectacle (demande Thomas 18/12) : la note grimpe marche après marche.
+  { id: 'escalier',  title: 'Montée des marches',     desc: 'Faire relire 3 rapports d\'affilée avec une note qui monte à chaque fois. Comme sur l\'escalier du spectacle : marche après marche, jusqu\'en haut.', reward: 'escalier', progress: s => [Math.min(s.bestRise || 0, 3), 3] },
   { id: 'legende',   title: 'Légende du Québec',      desc: 'Obtenir 10/10, 3 fois',                                 reward: 'couronne',  progress: s => [Math.min(s.count10, 3), 3] },
 ];
 
@@ -135,7 +140,7 @@ export function emptyStats() {
   return { reviews: 0, bestNote: -1, count8: 0, count9: 0, count10: 0, maxObs: 0, night: false, lowNote: false, remontada: false, projects: {}, affaires: {}, day: '', dayCount: 0, bestDay: 0, days: 0, noon: false, weekend: false, october: false, december: false, shortReport: false, bigComeback: false, perfectBig: false, shrunk: false, reportObs: {},
     friday: false, monday: false, early: false, afterwork: false, midNote: false, reread: false, winter: false, bigGood: false, streak7: 0, bestStreak7: 0, trashy: false,
     teaTime: false, grandCru: false, lowCount: 0, summer: false, withFan: false, fissure: false, bonEtat: false, fanWord: '', fanOnline: false,
-    tasting: false, tasteKey: '', tasteN: 0 };
+    tasting: false, tasteKey: '', tasteN: 0, lastNote: -1, riseRun: 0, bestRise: 0 };
 }
 export function emptyState() {
   return { stats: emptyStats(), equipped: {}, unseen: [], sandbox: {} };
@@ -161,6 +166,7 @@ export function normalizeState(raw) {
     trashy: !!s.trashy,
     teaTime: !!s.teaTime, grandCru: !!s.grandCru, lowCount: num(s.lowCount, 0), summer: !!s.summer, withFan: !!s.withFan, fissure: !!s.fissure, bonEtat: !!s.bonEtat, fanWord: typeof s.fanWord === 'string' ? s.fanWord.slice(0, 30) : '', fanOnline: !!s.fanOnline,
     tasting: !!s.tasting, tasteKey: typeof s.tasteKey === 'string' ? s.tasteKey : '', tasteN: num(s.tasteN, 0),
+    lastNote: num(s.lastNote, -1), riseRun: num(s.riseRun, 0), bestRise: num(s.bestRise, 0), // « Montée des marches »
   };
   if (raw.equipped && typeof raw.equipped === 'object') {
     // Rangé dans la catégorie ACTUELLE de l'objet (une catégorie peut avoir changé d'une version à l'autre).
@@ -201,6 +207,10 @@ export function applyReview(state, { note, observations = 0, projectId = null, r
   if (withFan) s.withFan = true;
   if (fanOnline) s.fanOnline = true; // Thomas connecté pendant la relecture (« Sous ses yeux »)
   s.streak7 = note >= 7 ? s.streak7 + 1 : 0; // notes ≥ 7 d'affilée
+  // Montée des marches : relectures successives dont la note monte à chaque fois (5 → 6 → 8 = 3).
+  s.riseRun = s.lastNote >= 0 && note > s.lastNote ? s.riseRun + 1 : 1;
+  s.bestRise = Math.max(s.bestRise, s.riseRun);
+  s.lastNote = note;
   s.bestStreak7 = Math.max(s.bestStreak7, s.streak7);
   const dayKey = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
   if (s.day !== dayKey) s.days += 1; // jours différents avec au moins une relecture
