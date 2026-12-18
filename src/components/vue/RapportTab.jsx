@@ -313,8 +313,42 @@ export default function RapportTab({ projet, onUpdate, exportRef = null, visiteI
     onUpdate({ rapportPageBreaks: [...curr.filter(x => x !== `nb:${id}:`), id] });
   };
 
-  const handleExport = () => {
-    previewRef.current?.print();
+  // PDF identique à l'aperçu (même moteur que l'export groupé, budget ~5 Mo) → Drive de l'affaire.
+  const uploadReport = async (dest, onProgress) => {
+    const blob = await previewRef.current?.toPdfBlob?.();
+    if (!blob) throw new Error('PDF impossible à préparer');
+    const fileName = reportFileName({ dateVisite: projet.dateVisite, code: affaireCode(projet.nom), visiteLabel: projet.visiteNom });
+    const r = await saveReportToDrive({ blob, projetNom: projet.nom, projetNum: getAffaireNum(projet.id), dest, fileName, onProgress });
+    logEvent('rapport.drive', { dest, size: blob.size, replaced: !!r.replaced, auto: !onProgress });
+    return r;
+  };
+
+  // Bouton « PDF » : impression comme avant, PUIS copie automatique dans le dossier DET de
+  // l'affaire sur le Drive (demande Thomas 18/12). En arrière-plan, jamais bloquant : un échec
+  // (hors ligne, affaire introuvable) n'empêche pas l'export, il est juste signalé.
+  const [autoDrive, setAutoDrive] = useState(null); // { state:'busy'|'done'|'err', ... }
+  const autoDriveBusy = useRef(false);
+  const autoDriveHide = useRef(null);
+  useEffect(() => () => clearTimeout(autoDriveHide.current), []);
+  const handleExport = async () => {
+    await previewRef.current?.print();
+    if (!projet?.id || autoDriveBusy.current) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    autoDriveBusy.current = true;
+    clearTimeout(autoDriveHide.current);
+    // Petit délai : on laisse d'abord la fenêtre d'impression s'ouvrir (l'encodage du PDF est lourd).
+    await new Promise(r => setTimeout(r, 1500));
+    setAutoDrive({ state: 'busy' });
+    try {
+      const r = await uploadReport('det');
+      setAutoDrive({ state: 'done', ...r });
+      autoDriveHide.current = setTimeout(() => setAutoDrive(null), 8000);
+    } catch (e) {
+      setAutoDrive({ state: 'err', msg: e?.message || 'Envoi impossible' });
+      autoDriveHide.current = setTimeout(() => setAutoDrive(null), 12000);
+    } finally {
+      autoDriveBusy.current = false;
+    }
   };
 
   const [zipping, setZipping] = useState(false);
@@ -440,15 +474,7 @@ export default function RapportTab({ projet, onUpdate, exportRef = null, visiteI
   const setZoom = (v) => { const z = Math.min(2.5, Math.max(0.5, v)); setReportZoom(z); try { localStorage.setItem('chantierai_report_zoom', String(z)); } catch { /* ignore */ } };
 
   // Enregistrement du PDF sur le Drive (en haut du panneau Paramètres).
-  const driveBar = projet?.id ? <DriveSaveBar compact onSave={async (dest, onProgress) => {
-          // PDF identique à l'aperçu (même moteur que l'export groupé, budget ~5 Mo).
-          const blob = await previewRef.current?.toPdfBlob?.();
-          if (!blob) throw new Error('PDF impossible à préparer');
-          const fileName = reportFileName({ dateVisite: projet.dateVisite, code: affaireCode(projet.nom), visiteLabel: projet.visiteNom });
-          const r = await saveReportToDrive({ blob, projetNom: projet.nom, projetNum: getAffaireNum(projet.id), dest, fileName, onProgress });
-          logEvent('rapport.drive', { dest, size: blob.size, replaced: !!r.replaced });
-          return r;
-        }}/> : null;
+  const driveBar = projet?.id ? <DriveSaveBar compact onSave={uploadReport}/> : null;
 
   return (
     <div style={{ display:'flex', height:'100%', overflow:'hidden', position:'relative' }}>
@@ -704,6 +730,21 @@ export default function RapportTab({ projet, onUpdate, exportRef = null, visiteI
       />
 
       {/* ── Photos de la visite → galerie du téléphone ou ZIP (téléphone uniquement) ── */}
+      {/* Copie automatique du PDF dans le DET de l'affaire (après le bouton « PDF ») */}
+      {autoDrive && (
+        <div role="status" data-print="hide" onClick={() => autoDrive.state !== 'busy' && setAutoDrive(null)}
+          style={{ position:'fixed', left:'50%', transform:'translateX(-50%)', bottom:'calc(16px + env(safe-area-inset-bottom, 0px))', zIndex:300, maxWidth:'calc(100vw - 32px)', boxSizing:'border-box',
+            display:'flex', alignItems:'center', gap:8, padding:'9px 14px', borderRadius:10, fontSize:12.5, lineHeight:1.4, boxShadow:'0 4px 18px rgba(0,0,0,0.18)',
+            background: autoDrive.state === 'err' ? '#FEF2F2' : autoDrive.state === 'done' ? '#F0FDF4' : 'white',
+            color: autoDrive.state === 'err' ? '#B91C1C' : autoDrive.state === 'done' ? '#15803D' : DA.black,
+            border: `1px solid ${autoDrive.state === 'err' ? '#FECACA' : autoDrive.state === 'done' ? '#BBF7D0' : DA.border}` }}>
+          {autoDrive.state === 'busy' && <><Ic n="spn" s={13}/> Copie du PDF dans le DET (Drive)…</>}
+          {autoDrive.state === 'done' && <span>✓ PDF {autoDrive.replaced ? 'mis à jour' : 'enregistré'} dans <strong>{autoDrive.folderName || 'DET'}</strong>
+            {(autoDrive.fileUrl || autoDrive.folderUrl) && <>{' · '}<a href={autoDrive.fileUrl || autoDrive.folderUrl} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()} style={{ color:'#15803D', fontWeight:700 }}>Ouvrir</a></>}</span>}
+          {autoDrive.state === 'err' && <span>PDF non copié sur le Drive : {autoDrive.msg}</span>}
+        </div>
+      )}
+
       {gallerySheet && (
         <div onClick={() => gallerySheet.step !== 'preparing' && setGallerySheet(null)}
           style={{ position:'fixed', inset:0, zIndex:400, background:'rgba(0,0,0,0.45)', display:'flex', alignItems:'flex-end', justifyContent:'center' }}>
