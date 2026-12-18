@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client';
 
 vi.mock('../../lib/aiProxy.js', () => ({ callAIProxy: vi.fn(() => Promise.reject(new Error('pas d\'IA en test'))), getAIProvider: () => 'claude' }));
 import { callAIProxy } from '../../lib/aiProxy.js';
-import Costar from './Costar.jsx';
+import Costar, { CostarSvg } from './Costar.jsx';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const projet = { id: 'p1', dateVisite: '2026-11-20', visiteNom: 'V1', localisations: [{ id: 'l1', nom: 'RDC', items: [{ id: 'a', titre: 'Porche', commentaire: 'Revêtement à déposer.' }] }] };
@@ -61,5 +61,17 @@ describe('Costar — dernier avis gardé, relecture seulement sur demande (retou
     await act(async () => { root.render(<Costar projet={modifie} fixed/>); });
     expect(div.textContent).toContain('✓ corrigé');
     await act(async () => { root.unmount(); });
+  });
+});
+
+describe('Costar — décor « Escalier du spectacle » (18/12)', () => {
+  it('Costar est dessiné sur l\'escalier (scène), avec sa tenue, sans fond', async () => {
+    const div = document.createElement('div'); document.body.appendChild(div);
+    const root = createRoot(div);
+    await act(async () => { root.render(<CostarSvg size={100} outfit={{ decor: 'escalier', head: 'cowboy' }}/>); });
+    const outer = div.querySelector('svg');
+    expect(outer.querySelector('#costar-fut')).toBeTruthy(); // fût de l'escalier
+    expect(outer.querySelectorAll('svg').length).toBe(1);     // Costar imbriqué, une seule fois
+    expect(outer.getAttribute('width')).toBe('100');
   });
 });

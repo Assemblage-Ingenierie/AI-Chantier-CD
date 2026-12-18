@@ -282,9 +282,65 @@ function FanFrame() {
   );
 }
 
+// DÉCOR « Escalier du spectacle » (demande Thomas 18/12, photo d'un escalier hélicoïdal sur un
+// plateau noir) : escalier en colimaçon, Costar debout sur une marche, fût DERRIÈRE lui et les marches
+// du dessus DEVANT (vraie profondeur). Pas de fond (verrière, façade) : demande Thomas.
+// Repère 120×130 ; marche i : angle -40° + 30°·i, hauteur 110 − 7,4·i ; devant le fût si cos > 0.
+const STAIR = Array.from({ length: 13 }, (_, i) => {
+  const a = (-40 + i * 30) * Math.PI / 180;
+  return { i, x: 60 + 30 * Math.sin(a), y: 110 - i * 7.4, depth: Math.cos(a) };
+});
+const STAIR_SEAT = 4; // marche où se tient Costar (à droite du fût, devant)
+function StairStep({ s }) {
+  const right = s.x > 60;
+  const x0 = 60 + (right ? 4 : -4), x1 = s.x + (right ? 2 : -2);
+  const lift = 3.4 * Math.abs(s.depth) + 0.6; // dessus de marche visible quand elle est de face
+  return (
+    <g>
+      <path d={`M${x0} ${s.y} L${x1} ${s.y - 1} L${x1} ${s.y - 1 - lift} L${x0} ${s.y - lift - 0.6} Z`} fill="#4B4B4B"/>
+      <path d={`M${x0} ${s.y} L${x1} ${s.y - 1} L${x1} ${s.y + 2.8} L${x0} ${s.y + 3.8} Z`} fill="#2B2B2B"/>
+    </g>
+  );
+}
+function StairRail({ front }) {
+  return (
+    <g stroke="#1F1F1F" strokeWidth="0.8" fill="none" strokeLinecap="round">
+      {STAIR.filter(s => (s.depth >= 0) === front).map(s => <path key={s.i} d={`M${s.x} ${s.y - 1} L${s.x} ${s.y - 13}`}/>)}
+      {STAIR.slice(1).map((s, k) => {
+        const p = STAIR[k];
+        if ((s.depth >= 0) !== front && (p.depth >= 0) !== front) return null;
+        return <path key={`r${s.i}`} d={`M${p.x} ${p.y - 13} Q${(p.x + s.x) / 2} ${(p.y + s.y) / 2 - 15} ${s.x} ${s.y - 13}`}/>;
+      })}
+    </g>
+  );
+}
+function StaircaseScene({ size, className, outfit }) {
+  const seat = STAIR[STAIR_SEAT];
+  const mini = 40; // taille de Costar dans la scène
+  const cx = (60 + seat.x) / 2 + 4;
+  return (
+    <svg className={className} width={size} height={size * 130 / 120} viewBox="0 0 120 130" aria-hidden="true">
+      <defs><linearGradient id="costar-fut" x1="0" x2="1"><stop offset="0" stopColor="#1A1A1A"/><stop offset=".45" stopColor="#555"/><stop offset="1" stopColor="#1A1A1A"/></linearGradient></defs>
+      {/* Plateau noir + trémie autour du pied de l'escalier */}
+      <path d="M8 112 L112 112 L118 126 L2 126 Z" fill="#1C1C1C"/>
+      <path d="M2 126 L118 126 L118 129 L2 129 Z" fill="#0F0F0F"/>
+      <ellipse cx="60" cy="117" rx="17" ry="3.2" fill="#3A3A3A"/>
+      {STAIR.filter(s => s.depth < 0).map(s => <StairStep key={s.i} s={s}/>)}
+      <StairRail front={false}/>
+      <rect x="55.5" y="10" width="9" height="104" fill="url(#costar-fut)"/>
+      <rect x="54.5" y="8" width="11" height="3" rx="0.8" fill="#333"/>
+      {STAIR.filter(s => s.depth >= 0 && s.i <= STAIR_SEAT).map(s => <StairStep key={s.i} s={s}/>)}
+      <g transform={`translate(${cx - mini / 2} ${seat.y - 2.2 - mini})`}><CostarSvg size={mini} outfit={outfit}/></g>
+      {STAIR.filter(s => s.depth >= 0 && s.i > STAIR_SEAT).map(s => <StairStep key={s.i} s={s}/>)}
+      <StairRail front/>
+    </svg>
+  );
+}
+
 // outfit = { head, eyes, face, mouth, neck, body, waist, hand, feet, extra } : cosmétiques portés, un par catégorie (vestiaire).
 export function CostarSvg({ size = 100, className = '', outfit = {} }) {
   const o = outfit || {};
+  if (o.decor === 'escalier') return <StaircaseScene size={size} className={className} outfit={{ ...o, decor: undefined }}/>;
   // Peace & love : les mains ✌ remplacent les pattes de Costar (retour Thomas).
   const leftUp = o.hand === 'peace';
   const rightUp = o.hand === 'peace';
